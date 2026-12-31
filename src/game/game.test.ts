@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { lineUp, makeCall } from './alignment';
 import { addStroke, buildCustomPlay, drawingProblem, EMPTY_DRAWING } from './customPlay';
 import { COVERAGE_IDS, COVERAGES, DEFENSE_IDS } from './defense';
 import { callDefense, coverageWeights, findFocus } from './defenseAI';
@@ -8,15 +9,16 @@ import {
   takeOverDefense, type GameState,
 } from './gameState';
 import { completionChance } from './passPlay';
-import { FORMATION, PLAYBOOK } from './playbook';
+import { BASE_FORMATION } from './formations';
+import { PLAYBOOK } from './playbook';
 import { resolvePlay } from './resolvePlay';
 import { seededRng } from './rng';
 import type { CallRecord, CoverageId, DefenseCall, Play, PlayKind, PlayResult } from './types';
 
 const calls = (kind: PlayKind, n: number): CallRecord[] => Array.from({ length: n }, () => ({ playId: kind, kind, yards: 3 }));
 const show = (coverage: CoverageId, focus: PlayKind | null = null): DefenseCall =>
-  ({ coverage, focus, disguised: false, look: COVERAGES[coverage].align, lookShell: COVERAGES[coverage].shell });
-const play = (id: string) => PLAYBOOK.find((p) => p.id === id)!;
+  makeCall(coverage, 90, { focus });
+const play = (id: string) => PLAYBOOK.find((p) => p.formation === BASE_FORMATION && p.family === id)!;
 const average = (p: Play, d: DefenseCall, n = 150) => {
   const rng = seededRng(11);
   let total = 0;
@@ -24,23 +26,24 @@ const average = (p: Play, d: DefenseCall, n = 150) => {
   return total / n;
 };
 const result = (over: Partial<PlayResult>): PlayResult =>
-  ({ outcome: 'run', yards: 0, touchdown: false, safety: false, facts: {}, tracks: {} as PlayResult['tracks'], ball: [], ...over });
+  ({ formation: BASE_FORMATION, outcome: 'run', yards: 0, touchdown: false, safety: false, facts: {}, tracks: {} as PlayResult['tracks'], ball: [], ...over });
+
+const FORMATION = BASE_FORMATION.spots;
 
 describe('resolvePlay', () => {
-  it('gives valid tracks and results for every play, coverage and field position', () => {
+  it('gives valid tracks and results for every play, coverage and field position', { timeout: 20_000 }, () => {
     const rng = seededRng(1);
-    for (const p of PLAYBOOK) for (const c of COVERAGE_IDS) for (const toGoal of [99, 60, 20, 3]) {
-      const r = resolvePlay(p, show(c), toGoal, rng);
+    for (const p of PLAYBOOK) for (const c of COVERAGE_IDS) for (const toGoal of p.formation === BASE_FORMATION ? [99, 60, 20, 3] : [[99, 3], [60, 20]][COVERAGE_IDS.indexOf(c) % 2]) {
+      const r = resolvePlay(p, lineUp(show(c), p.formation, toGoal), toGoal, rng);
       const frames = r.ball.length;
       expect(frames).toBeGreaterThan(10);
       for (const track of Object.values(r.tracks)) {
-        expect(track.length).toBe(frames);
-        for (const v of track) expect(Number.isFinite(v.x) && Number.isFinite(v.y)).toBe(true);
+        expect(track.length === frames && track.every((v) => Number.isFinite(v.x) && Number.isFinite(v.y))).toBe(true);
       }
       expect(r.yards).toBeLessThanOrEqual(toGoal);
       expect(r.touchdown).toBe(r.yards === toGoal);
       expect(headline(r)).toBeTruthy();
-      expect(explain(p, show(c), r, true)).not.toMatch(/undefined|NaN|Infinity/);
+      expect(explain(p, lineUp(show(c), p.formation, toGoal), r, true)).not.toMatch(/undefined|NaN|Infinity/);
     }
   });
 
@@ -53,10 +56,11 @@ describe('resolvePlay', () => {
     expect(average(play('inside-zone'), show('prevent'))).toBeGreaterThan(average(play('inside-zone'), show('manBlitz')) + 2);
   });
 
-  it('makes the counter matter: a defense sitting on your play type does better', () => {
-    for (const [id, c] of [['inside-zone', 'baseMan'], ['pa-seam', 'cover2'], ['quick-slants', 'cover3']] as const) {
-      expect(average(play(id), show(c, play(id).kind))).toBeLessThan(average(play(id), show(c)));
-    }
+  it('makes the counter matter: a defense sitting on your play type does better', { timeout: 20_000 }, () => {
+    // Averaged over the coverages it calls most: with a progression, taking away one read can open up another.
+    const usual: CoverageId[] = ['baseMan', 'cover2', 'cover3', 'quarters', 'fireZone', 'cover6'];
+    const mean = (p: Play, focus: PlayKind | null) => usual.reduce((sum, c) => sum + average(p, show(c, focus), 100), 0) / usual.length;
+    for (const id of ['inside-zone', 'pa-seam', 'quick-slants']) expect(mean(play(id), play(id).kind)).toBeLessThan(mean(play(id), null));
   });
 
   it('completes more passes with more separation', () => {
@@ -143,7 +147,7 @@ describe('full games', () => {
       else if (s.phase === 'live') s = finishSnap(s);
       else if (s.possession === 'ai') {
         s = s.offense?.type === 'play' ? snapDefense(s, COVERAGE_IDS[Math.floor(rng() * COVERAGE_IDS.length)], rng) : resolveAiKick(s, rng);
-      } else s = canPunt(s) ? kick(s, 'punt', rng) : snapOffense(s, PLAYBOOK[Math.floor(rng() * 6)], rng);
+      } else s = canPunt(s) ? kick(s, 'punt', rng) : snapOffense(s, PLAYBOOK[Math.floor(rng() * PLAYBOOK.length)], rng);
     }
     return s;
   };

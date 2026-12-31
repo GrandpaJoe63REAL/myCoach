@@ -1,41 +1,76 @@
+import { makeCall } from '../game/alignment';
 import { COVERAGE_IDS, COVERAGES, DEFENSE_IDS } from '../game/defense';
-import { FORMATION, OFFENSE_IDS, PLAYBOOK } from '../game/playbook';
-import type { CoverageId, Play } from '../game/types';
-import { CoverageLines, PlayLines, U } from './diagram';
+import { BASE_FORMATION } from '../game/formations';
+import { playsFor } from '../game/playbook';
+import type { CoverageId, Formation, Play } from '../game/types';
+import { CoverageLines, U } from './diagram';
+import { FormationSelect } from './FormationSelect';
+import { CardField, PlayCard } from './PlayCard';
+import { playFrom, type SavedPlay } from './storage';
 
-const KIND_TAG = { run: 'Run', quick: 'Quick pass', deep: 'Deep pass', screen: 'Screen' };
 const FAMILY_TAG = { man: 'Man', zone: 'Zone', blitz: 'Blitz' };
 
-export function Playbook({ selected, onSelect, disabled }: { selected?: string; onSelect: (p: Play) => void; disabled: boolean }) {
+interface PlaybookProps {
+  formation: Formation;
+  onFormation: (f: Formation) => void;
+  selected?: string;
+  onSelect: (p: Play) => void;
+  disabled: boolean;
+}
+
+export function Playbook({ formation, onFormation, selected, onSelect, disabled }: PlaybookProps) {
+  return (
+    <>
+      <div className="formation">
+        <FormationSelect formation={formation} onSelect={onFormation} disabled={disabled} />
+        <p>{formation.about}</p>
+      </div>
+      <div className="cards">
+        {playsFor(formation.id).map((play) => (
+          <PlayCard key={play.id} play={play} selected={selected === play.id} disabled={disabled} onSelect={() => onSelect(play)}>
+            <p>{play.tagline}</p>
+          </PlayCard>
+        ))}
+      </div>
+    </>
+  );
+}
+
+interface SavedPlaysProps {
+  plays: SavedPlay[];
+  selected?: string;
+  onSelect: (p: Play) => void;
+  disabled: boolean;
+}
+
+/** The plays you saved, ready to call. */
+export function SavedPlays({ plays, selected, onSelect, disabled }: SavedPlaysProps) {
+  if (plays.length === 0) {
+    return <p className="empty">You have no saved plays yet. Save one from Draw play, or make a whole set in the playbook creator on the main menu.</p>;
+  }
   return (
     <div className="cards">
-      {PLAYBOOK.map((play) => (
-        <button key={play.id} type="button" className="card" aria-pressed={selected === play.id} disabled={disabled} onClick={() => onSelect(play)}>
-          <svg viewBox="0 -200 533 280" aria-hidden="true">
-            <line className="scrimmage" x1="0" x2="533" y1="0" y2="0" />
-            <PlayLines play={play} />
-            {OFFENSE_IDS.map((id) => <circle key={id} className="dot you" cx={FORMATION[id].x * U} cy={-FORMATION[id].y * U} r="9" />)}
-          </svg>
-          <strong>{play.name}</strong>
-          <small>{KIND_TAG[play.kind]}</small>
-          <p>{play.tagline}</p>
-        </button>
-      ))}
+      {plays.map((saved) => {
+        const play = playFrom(saved);
+        return <PlayCard key={saved.id} play={play} selected={selected === play.id} disabled={disabled} onSelect={() => onSelect(play)}><p>{play.formation.name}</p></PlayCard>;
+      })}
     </div>
   );
 }
 
+const DIAGRAMS = COVERAGE_IDS.map((id) => makeCall(id, 100));
+
 export function CoverageBook({ selected, onSelect, disabled }: { selected?: CoverageId; onSelect: (c: CoverageId) => void; disabled: boolean }) {
   return (
     <div className="cards">
-      {COVERAGE_IDS.map((id) => {
-        const c = COVERAGES[id];
+      {DIAGRAMS.map((call) => {
+        const c = COVERAGES[call.coverage];
         return (
-          <button key={id} type="button" className="card" aria-pressed={selected === id} disabled={disabled} onClick={() => onSelect(id)}>
+          <button key={c.id} type="button" className="card" aria-pressed={selected === c.id} disabled={disabled} onClick={() => onSelect(c.id)}>
             <svg viewBox="0 -260 533 300" aria-hidden="true">
-              <line className="scrimmage" x1="0" x2="533" y1="0" y2="0" />
-              <CoverageLines coverage={id} look={c.align} maxY={21} />
-              {DEFENSE_IDS.map((d) => <rect key={d} className="dot you" x={c.align[d].x * U - 8} y={-c.align[d].y * U - 8} width="16" height="16" rx="3" />)}
+              <CardField top={-260} />
+              <CoverageLines call={call} against={BASE_FORMATION} maxY={21} />
+              {DEFENSE_IDS.map((d) => <rect key={d} className="dot you" x={call.look[d].x * U - 8} y={-call.look[d].y * U - 8} width="16" height="16" rx="3" />)}
             </svg>
             <strong>{c.name}</strong>
             <small>{FAMILY_TAG[c.family]}</small>
