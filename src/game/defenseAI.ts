@@ -1,7 +1,8 @@
-import { END_ZONE } from './constants';
+import { makeCall } from './alignment';
 import { COVERAGE_IDS, COVERAGES } from './defense';
+import { Front } from './line/types';
 import { pickWeighted, type Rng } from './rng';
-import type { CallRecord, CoverageId, DefenseCall, DefenseId, PlayKind, Vec } from './types';
+import type { CallRecord, CoverageId, DefenseCall, PlayKind } from './types';
 
 export interface Situation {
   down: number;
@@ -86,17 +87,21 @@ function pickDisguise(actual: CoverageId, rng: Rng): CoverageId {
   return looks[Math.floor(rng() * looks.length)];
 }
 
+/** Blitzes like to cover up the middle of the line. Coverages with extra help deep use three down linemen. */
+const FRONTS: Partial<Record<CoverageId, Record<Front, number>>> = {
+  manBlitz: { Odd: 0, Even: 50, Bear: 50 },
+  baseMan: { Odd: 20, Even: 65, Bear: 15 },
+  fireZone: { Odd: 55, Even: 45, Bear: 0 },
+  prevent: { Odd: 60, Even: 40, Bear: 0 },
+};
+const USUAL_FRONT: Record<Front, number> = { Odd: 30, Even: 70, Bear: 0 };
+
 /** Picks the defense before the player calls a play, so it can never peek. */
 export function callDefense(s: Situation, history: CallRecord[], rng: Rng): DefenseCall {
   const coverage = pickWeighted(rng, coverageWeights(s, history));
   const focus = findFocus(history);
+  const front = pickWeighted(rng, FRONTS[coverage] ?? USUAL_FRONT);
   const disguised = coverage !== 'prevent' && rng() < DISGUISE_RATE;
-  const shown = COVERAGES[disguised ? pickDisguise(coverage, rng) : coverage];
-
-  const look = {} as Record<DefenseId, Vec>;
-  for (const [id, spot] of Object.entries(shown.align) as [DefenseId, Vec][]) {
-    look[id] = { x: spot.x, y: Math.min(spot.y, s.yardsToGoal + END_ZONE - 2) };
-  }
-  if (focus === 'run' && coverage !== 'prevent') look.SS = { x: shown.align.SS.x < 26 ? 19 : 36, y: Math.min(5.6, look.SS.y) };
-  return { coverage, focus, disguised, look, lookShell: shown.shell };
+  // It lines up against the base formation until you show it another one.
+  return makeCall(coverage, s.yardsToGoal, { focus, front, shown: disguised ? pickDisguise(coverage, rng) : coverage });
 }

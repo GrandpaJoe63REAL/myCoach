@@ -6,16 +6,21 @@ import {
   simulateDrive, snapDefense, snapOffense, takeOverDefense, yardsToGoal, yourDefense, type GameState,
 } from '../game/gameState';
 import { fieldGoalDistance } from '../game/offenseAI';
-import { FORMATION } from '../game/playbook';
-import type { CoverageId, Play, PlayerId, Shell, Vec } from '../game/types';
+import { BASE_FORMATION } from '../game/formations';
+import { lineUp } from '../game/alignment';
+import { FRONT_NAME, planFor, SCHEME_NAME, withBlocking } from '../game/line';
+import type { SchemeFamily } from '../game/line/types';
+import type { CoverageId, DefenseCall, Formation, Play, PlayerId, Shell, Vec } from '../game/types';
 import { Banner } from './Banner';
+import { BlockingSelect } from './BlockingSelect';
 import { CoverageBook, Playbook } from './Cards';
 import { CoverageLines, PlayLines } from './diagram';
-import { DrawControls } from './DrawControls';
+import { DrawControls, type DrawTool } from './DrawControls';
+import { Field3D } from './Field3D';
 import { FieldView } from './FieldView';
 import { Hud } from './Hud';
 import { TendencyPanel } from './TendencyPanel';
-import { sampleFrame, usePlayback, type Speed } from './usePlayback';
+import { sampleFrame, usePlayback, type Speed, type View } from './usePlayback';
 
 const rng = Math.random;
 
@@ -26,26 +31,52 @@ const LOOK_TEXT: Record<Shell, string> = {
   prevent: 'Everyone is backed up. It looks like Prevent.',
 };
 
+function readLook({ look, lookShell }: DefenseCall): string {
+  if (lookShell === 'two-high' && look.SS.y < 9) return 'A safety came down to match your extra blockers, so it is harder to tell what is coming.';
+  return `${LOOK_TEXT[lookShell]} It could also be a disguise.`;
+}
+
+/** Names the blocking, and the front the line sees. */
+function blockingText(play: Play, call: DefenseCall | null): string {
+  if (!call) return '';
+  const { scheme, read } = planFor(play, call);
+  return `Blocking: ${SCHEME_NAME[scheme]} against ${FRONT_NAME[read.front]}.`;
+}
+
 export function App() {
   const [game, setGame] = useState<GameState>(() => newGame(rng));
   const [play, setPlay] = useState<Play | null>(null);
+  const [blocking, setBlocking] = useState<SchemeFamily | null>(null);
   const [coverage, setCoverage] = useState<CoverageId | null>(null);
   const [mode, setMode] = useState<'playbook' | 'draw'>('playbook');
+  const [formation, setFormation] = useState<Formation>(BASE_FORMATION);
+  const [tool, setTool] = useState<DrawTool>('routes');
   const [drawing, setDrawing] = useState<Drawing>(EMPTY_DRAWING);
   const [run, setRun] = useState(0);
   const [speed, setSpeed] = useState<Speed>('live');
   const [replaying, setReplaying] = useState(false);
+  const [view, setView] = useState<View>('3d');
+  const [can3d, setCan3d] = useState(true);
 
   const { phase, report } = game;
   const showing = phase === 'live' || phase === 'result' ? report : null;
-  const frame = usePlayback(showing?.result, run, speed, () => {
+  const { frame, skip } = usePlayback(showing?.result, run, speed, can3d ? view : 'board', () => {
     setReplaying(false);
     setGame(finishSnap);
   });
 
+  /** Each new play starts with its own blocking. */
+  const pickPlay = (next: Play | null) => {
+    setPlay(next);
+    setBlocking(null);
+  };
+  const pickMode = (next: 'playbook' | 'draw') => {
+    setMode(next);
+    if (next !== mode) setBlocking(null);
+  };
   const update = (next: GameState) => {
     setGame(next);
-    setPlay(null);
+    pickPlay(null);
     setReplaying(false);
   };
   const snap = (next: GameState) => {
@@ -58,20 +89,27 @@ export function App() {
   const spot = showing?.spot ?? game;
   const yourBall = spot.possession === 'you';
   const calling = phase === 'call';
+  // Plays are called on the flat board, and run in 3D.
+  const in3d = can3d && view === '3d' && !!showing?.result;
   const drawMode = mode === 'draw' && yourBall;
   const custom = useMemo(() => (hasDrawing(drawing) ? buildCustomPlay(drawing) : null), [drawing]);
-  const chosen = drawMode ? custom : play;
+  const called = drawMode ? custom : play;
+  const chosen = called && withBlocking(called, blocking);
   const problem = drawMode ? drawingProblem(drawing) : null;
   const aiKick = calling && game.offense && game.offense.type !== 'play' ? game.offense.type : null;
 
   // What is standing on the field right now.
   let players: Partial<Record<PlayerId, Vec>>;
-  let ball: Vec = FORMATION.QB;
+  // The AI shows its formation before you pick a coverage, just as you show yours.
+  const lined = showing?.play?.formation
+    ?? (!yourBall ? (game.offense?.type === 'play' ? game.offense.play.formation : BASE_FORMATION) : drawMode ? drawing.formation : formation);
+  const defense = showing?.call
+    ?? (!calling ? null : yourBall ? game.defense && lineUp(game.defense, lined, yardsToGoal(game)) : coverage && !aiKick ? yourDefense(coverage, yardsToGoal(game), lined) : null);
+  let ball: Vec = lined.spots.QB;
   if (showing?.result) {
     ({ players, ball } = sampleFrame(showing.result, frame));
   } else {
-    const look = game.defense?.look ?? (coverage && !yourBall ? yourDefense(coverage, yardsToGoal(game)).look : null);
-    players = phase === 'final' ? {} : { ...FORMATION, ...(calling && look ? look : {}) };
+    players = phase === 'final' ? {} : { ...lined.spots, ...defense?.look };
   }
 
   const snapBall = () => {
@@ -85,27 +123,34 @@ export function App() {
       <main>
         <div className="board">
           {renderBanner()}
-          <FieldView
-            spot={spot} players={players} ball={ball}
+          <Field3D
+            result={showing?.result} spot={spot} frame={frame} run={run} hidden={!in3d} onUnsupported={() => setCan3d(false)}
+            label={`The play in 3D from behind the quarterback. ${downText(spot)}, ball on ${describeSpot(spot)}.`}
+          />
+          {!in3d && <FieldView
+            spot={spot} players={players} ball={ball} formation={lined} defense={defense} tool={tool}
             drawing={calling && drawMode ? drawing : undefined} onDraw={setDrawing}
             label={`Football field. ${downText(spot)}, ball on ${describeSpot(spot)}.`}
           >
-            {showing?.play && <PlayLines play={showing.play} faded />}
-            {calling && yourBall && chosen && <PlayLines play={chosen} />}
-            {calling && !yourBall && !aiKick && coverage && <CoverageLines coverage={coverage} look={yourDefense(coverage, yardsToGoal(game)).look} />}
-          </FieldView>
+            {showing?.play && <PlayLines play={showing.play} against={showing.call} faded />}
+            {calling && yourBall && chosen && <PlayLines play={chosen} against={defense} />}
+            {calling && !yourBall && defense && <CoverageLines call={defense} against={lined} />}
+          </FieldView>}
           {renderActions()}
         </div>
         <aside>
           {yourBall ? (
             <>
               <div className="tabs" role="group" aria-label="How to call the play">
-                <button type="button" aria-pressed={!drawMode} onClick={() => setMode('playbook')}>Playbook</button>
-                <button type="button" aria-pressed={drawMode} onClick={() => setMode('draw')}>Draw play</button>
+                <button type="button" aria-pressed={!drawMode} onClick={() => pickMode('playbook')}>Playbook</button>
+                <button type="button" aria-pressed={drawMode} onClick={() => pickMode('draw')}>Draw play</button>
               </div>
               {drawMode
-                ? <DrawControls drawing={drawing} onClear={() => setDrawing(EMPTY_DRAWING)} />
-                : <Playbook selected={play?.id} onSelect={setPlay} disabled={!calling} />}
+                ? <DrawControls drawing={drawing} onChange={setDrawing} tool={tool} onTool={setTool} disabled={!calling} />
+                : <Playbook
+                    formation={formation} onFormation={(f) => { setFormation(f); pickPlay(null); }}
+                    selected={play?.id} onSelect={pickPlay} disabled={!calling}
+                  />}
             </>
           ) : (
             <>
@@ -167,18 +212,35 @@ export function App() {
         </Banner>
       );
     }
-    if (yourBall) return <Banner title={downText(game)}>{LOOK_TEXT[game.defense!.lookShell]} It could also be a disguise.</Banner>;
-    return <Banner title={downText(game)}>The AI has already picked its play. Choose a coverage to stop it.</Banner>;
+    if (yourBall) return <Banner title={downText(game)}>{readLook(defense!)}</Banner>;
+    return <Banner title={downText(game)}>The AI lines up in {lined.name}. Choose a coverage to stop it.</Banner>;
   }
 
   function renderActions() {
+    if (showing?.result) {
+      return (
+        <div className="actions">
+          <p>{in3d ? 'Drag the field to look around.' : can3d ? '' : 'This browser could not start 3D, so plays run on the board.'}</p>
+          {can3d && (
+            <div className="tabs" role="group" aria-label="How to watch the play">
+              <button type="button" aria-pressed={view === '3d'} onClick={() => setView('3d')}>3D</button>
+              <button type="button" aria-pressed={view === 'board'} onClick={() => setView('board')}>Board</button>
+            </div>
+          )}
+          {(phase === 'live' || replaying) && <button type="button" onClick={skip}>Skip</button>}
+        </div>
+      );
+    }
     if (!calling || aiKick) return <div className="actions" />;
     const hint = yourBall
-      ? problem && drawMode ? problem : chosen ? `${chosen.name} is ready.` : 'Pick a play to preview it on the field.'
+      ? problem && drawMode ? problem : chosen ? `${chosen.name} is ready. ${blockingText(chosen, defense)}` : 'Pick a play to preview it on the field.'
       : coverage ? `${COVERAGES[coverage].name} is ready.` : 'Pick a coverage to preview it on the field.';
     return (
       <div className="actions">
         <p>{hint}</p>
+        {yourBall && called && defense && (
+          <BlockingSelect play={called} own={planFor(called, defense).scheme} called={blocking} onCall={setBlocking} />
+        )}
         {canPunt(game) && yourBall && <button type="button" onClick={() => update(kick(game, 'punt', rng))}>Punt</button>}
         {canKickFieldGoal(game) && yourBall && (
           <button type="button" onClick={() => update(kick(game, 'fieldGoal', rng))}>Kick {fieldGoalDistance(yardsToGoal(game))}-yd field goal</button>

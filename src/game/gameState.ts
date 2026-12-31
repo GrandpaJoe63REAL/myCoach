@@ -1,15 +1,15 @@
 import {
   DRIVE_START, FIELD_GOAL_POINTS, FIELD_LENGTH, QUARTERS, QUARTER_SECONDS, SAFETY_POINTS, TOUCHBACK, TOUCHDOWN_POINTS,
 } from './constants';
+import { lineUp, makeCall } from './alignment';
 import { callDefense, type Situation } from './defenseAI';
-import { COVERAGES } from './defense';
 import { explain, headline } from './explain';
 import { clamp } from './geometry';
 import { fieldGoalChance, puntYards } from './kicking';
 import { callOffense, fieldGoalDistance, MAX_FIELD_GOAL, type OffenseCall } from './offenseAI';
 import { resolvePlay } from './resolvePlay';
 import { between, type Rng } from './rng';
-import type { CallRecord, CoverageId, DefenseCall, Play, PlayResult } from './types';
+import type { CallRecord, CoverageId, DefenseCall, Formation, Play, PlayResult } from './types';
 
 export type Team = 'you' | 'ai';
 export const other = (t: Team): Team => (t === 'you' ? 'ai' : 'you');
@@ -163,7 +163,8 @@ function toneOf(s: GameState, r: PlayResult): Report['tone'] {
   return gain === (s.possession === 'you') ? 'good' : 'bad';
 }
 
-function snap(s: GameState, play: Play, call: DefenseCall, rng: Rng): GameState {
+function snap(s: GameState, play: Play, base: DefenseCall, rng: Rng): GameState {
+  const call = lineUp(base, play.formation, yardsToGoal(s));
   const result = resolvePlay(play, call, yardsToGoal(s), rng);
   const { state, note } = applyResult(s, result, rng);
   const record: CallRecord = { playId: play.id, kind: play.kind, yards: result.yards };
@@ -195,11 +196,8 @@ export function snapDefense(s: GameState, coverage: CoverageId, rng: Rng): GameS
   return snap(s, s.offense.play, yourDefense(coverage, yardsToGoal(s)), rng);
 }
 
-export function yourDefense(coverage: CoverageId, toGoal: number): DefenseCall {
-  const { align, shell } = COVERAGES[coverage];
-  const look = Object.fromEntries(Object.entries(align).map(([id, v]) => [id, { x: v.x, y: Math.min(v.y, toGoal + 8) }])) as DefenseCall['look'];
-  return { coverage, focus: null, disguised: false, look, lookShell: shell };
-}
+/** Your coverage, lined up against what the AI is showing. */
+export const yourDefense = (coverage: CoverageId, toGoal: number, against?: Formation): DefenseCall => makeCall(coverage, toGoal, {}, against);
 
 /** The animation is over: show the breakdown and the updated score. */
 export function finishSnap(s: GameState): GameState {
@@ -295,7 +293,7 @@ export function simulateDrive(s: GameState, rng: Rng): GameState {
     const call = state.offense ?? callOffense(situation(state), state.yourCoverages, rng);
     let change: Change;
     if (call.type === 'play') {
-      const defense = callDefense(situation(state), state.aiCalls, rng);
+      const defense = lineUp(callDefense(situation(state), state.aiCalls, rng), call.play.formation, yardsToGoal(state));
       const result = resolvePlay(call.play, defense, yardsToGoal(state), rng);
       change = applyResult(state, result, rng);
       plays++;
