@@ -1,8 +1,10 @@
+import { FIELD_WIDTH } from '../game/constants';
 import { DEFENSE_IDS } from '../game/defense';
 import { OFFENSE_IDS, SKILL_IDS } from '../game/formations';
-import { dist, mix } from '../game/geometry';
+import { dist, mix, moveToward } from '../game/geometry';
 import { planFor } from '../game/line';
 import type { BlockPlan } from '../game/line/types';
+import { alertOf, readsOf } from '../game/progression';
 import type { DefenseCall, Formation, Play, Vec } from '../game/types';
 
 /** Drawing helpers shared by the field and the cards. Units are tenths of a yard, with y pointing up. */
@@ -74,6 +76,44 @@ export function PlayLines({ play, faded, against }: { play: Play; faded?: boolea
           markerEnd={`url(#tip-${id === carrier ? 'carry' : 'route'})`}
         />
       ))}
+    </g>
+  );
+}
+
+/** Deep routes leave the board, so their numbers stop here. */
+const BADGE_TOP = 23;
+const BADGE_GAP = 1.9;
+
+/** Where a route leaves the board, or a step past its end. */
+function badgeSpot(path: Vec[]): Vec {
+  for (let i = 1; i < path.length; i++) {
+    const [a, b] = [path[i - 1], path[i]];
+    if (b.y > BADGE_TOP) return mix(a, b, (BADGE_TOP - a.y) / (b.y - a.y));
+  }
+  const [from, end] = path.slice(-2);
+  return moveToward(end, { x: 2 * end.x - from.x, y: 2 * end.y - from.y }, 1.3);
+}
+
+/** The QB's progression: a number at the end of each route, and an A on the alert. */
+export function ReadBadges({ play }: { play: Play }) {
+  const alert = alertOf(play);
+  const order = readsOf(play).filter((id) => id !== alert?.id);
+  const placed: Vec[] = [];
+  return (
+    <g className="read-badges">
+      {(alert ? [...order, alert.id] : order).map((id, i) => {
+        const at = { ...badgeSpot([play.formation.spots[id], ...play.routes[id]!]) };
+        const aside = at.x > FIELD_WIDTH / 2 ? -BADGE_GAP : BADGE_GAP;
+        while (placed.some((p) => dist(p, at) < BADGE_GAP - 0.01)) at.x += aside;
+        placed.push(at);
+        const isAlert = id === alert?.id;
+        return (
+          <g key={id} className={isAlert ? 'alert' : undefined} transform={`translate(${at.x * U} ${-at.y * U})`}>
+            <circle r="8" />
+            <text y="3.8">{isAlert ? 'A' : i + 1}</text>
+          </g>
+        );
+      })}
     </g>
   );
 }

@@ -9,12 +9,13 @@ import { fieldGoalDistance } from '../game/offenseAI';
 import { BASE_FORMATION } from '../game/formations';
 import { lineUp } from '../game/alignment';
 import { FRONT_NAME, planFor, SCHEME_NAME, withBlocking } from '../game/line';
+import { readsText } from '../game/progression';
 import type { SchemeFamily } from '../game/line/types';
 import type { CoverageId, DefenseCall, Formation, Play, PlayerId, Shell, Vec } from '../game/types';
 import { Banner } from './Banner';
 import { BlockingSelect } from './BlockingSelect';
-import { CoverageBook, Playbook } from './Cards';
-import { CoverageLines, PlayLines } from './diagram';
+import { CoverageBook, Playbook, SavedPlays } from './Cards';
+import { CoverageLines, PlayLines, ReadBadges } from './diagram';
 import { DrawControls, type DrawTool } from './DrawControls';
 import { Field3D } from './Field3D';
 import { FieldView } from './FieldView';
@@ -22,7 +23,8 @@ import { Hud } from './Hud';
 import { TendencyPanel } from './TendencyPanel';
 import { PauseMenu } from './PauseMenu';
 import { Splash } from './Splash';
-import { saveGame, startGame, type SavedGame, type Settings } from './storage';
+import { SaveDrawn } from './SaveDrawn';
+import { loadPlays, saveGame, startGame, type CallMode, type SavedGame, type Settings } from './storage';
 import { sampleFrame, usePlayback, type Speed } from './usePlayback';
 
 const rng = Math.random;
@@ -60,6 +62,7 @@ export function Game({ start, settings, onSettings, onQuit }: Props) {
   const [blocking, setBlocking] = useState<SchemeFamily | null>(null);
   const [coverage, setCoverage] = useState<CoverageId | null>(null);
   const [mode, setMode] = useState(start.mode);
+  const [plays, setPlays] = useState(loadPlays);
   const [formation, setFormation] = useState<Formation>(start.formation);
   const [tool, setTool] = useState<DrawTool>('routes');
   const [drawing, setDrawing] = useState<Drawing>(start.drawing);
@@ -86,9 +89,10 @@ export function Game({ start, settings, onSettings, onQuit }: Props) {
     setPlay(next);
     setBlocking(null);
   };
-  const pickMode = (next: 'playbook' | 'draw') => {
+  const pickMode = (next: CallMode) => {
+    if (next === mode) return;
     setMode(next);
-    if (next !== mode) setBlocking(null);
+    pickPlay(null);
   };
   const update = (next: GameState) => {
     setGame(next);
@@ -131,7 +135,7 @@ export function Game({ start, settings, onSettings, onQuit }: Props) {
   let players: Partial<Record<PlayerId, Vec>>;
   // The AI shows its formation before you pick a coverage, just as you show yours.
   const lined = showing?.play?.formation
-    ?? (!yourBall ? (game.offense?.type === 'play' ? game.offense.play.formation : BASE_FORMATION) : drawMode ? drawing.formation : formation);
+    ?? (!yourBall ? (game.offense?.type === 'play' ? game.offense.play.formation : BASE_FORMATION) : drawMode ? drawing.formation : mode === 'mine' && play ? play.formation : formation);
   const defense = showing?.call
     ?? (!calling ? null : yourBall ? game.defense && lineUp(game.defense, lined, yardsToGoal(game)) : coverage && !aiKick ? yourDefense(coverage, yardsToGoal(game), lined) : null);
   let ball: Vec = lined.spots.QB;
@@ -174,6 +178,7 @@ export function Game({ start, settings, onSettings, onQuit }: Props) {
             >
               {showing?.play && <PlayLines play={showing.play} against={showing.call} faded />}
               {calling && yourBall && chosen && <PlayLines key={chosen.id} play={chosen} against={defense} />}
+              {calling && yourBall && chosen && <ReadBadges play={chosen} />}
               {calling && !yourBall && defense && <CoverageLines call={defense} against={lined} />}
             </FieldView>}
             {splash && <Splash report={splash} />}
@@ -184,11 +189,18 @@ export function Game({ start, settings, onSettings, onQuit }: Props) {
           {yourBall ? (
             <>
               <div className="tabs" role="group" aria-label="How to call the play">
-                <button type="button" aria-pressed={!drawMode} onClick={() => pickMode('playbook')}>Playbook</button>
+                <button type="button" aria-pressed={mode === 'playbook'} onClick={() => pickMode('playbook')}>Playbook</button>
+                <button type="button" aria-pressed={mode === 'mine'} onClick={() => pickMode('mine')}>My plays</button>
                 <button type="button" aria-pressed={drawMode} onClick={() => pickMode('draw')}>Draw play</button>
               </div>
               {drawMode
-                ? <DrawControls drawing={drawing} onChange={setDrawing} tool={tool} onTool={setTool} disabled={!calling} />
+                ? (
+                  <>
+                    <DrawControls drawing={drawing} onChange={setDrawing} tool={tool} onTool={setTool} disabled={!calling} />
+                    <SaveDrawn drawing={drawing} disabled={!!problem} onSaved={setPlays} />
+                  </>
+                )
+                : mode === 'mine' ? <SavedPlays plays={plays} selected={play?.id} onSelect={pickPlay} disabled={!calling} />
                 : <Playbook
                     formation={formation} onFormation={(f) => { setFormation(f); pickPlay(null); }}
                     selected={play?.id} onSelect={pickPlay} disabled={!calling}
@@ -275,7 +287,7 @@ export function Game({ start, settings, onSettings, onQuit }: Props) {
     }
     if (!calling || aiKick) return <div className="actions" />;
     const hint = yourBall
-      ? problem && drawMode ? problem : chosen ? `${chosen.name} is ready. ${blockingText(chosen, defense)}` : 'Pick a play to preview it on the field.'
+      ? problem && drawMode ? problem : chosen ? `${chosen.name} is ready. ${readsText(chosen)} ${blockingText(chosen, defense)}` : 'Pick a play to preview it on the field.'
       : coverage ? `${COVERAGES[coverage].name} is ready.` : 'Pick a coverage to preview it on the field.';
     return (
       <div className="actions">

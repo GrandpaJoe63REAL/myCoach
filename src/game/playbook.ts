@@ -2,6 +2,7 @@ import { FIELD_WIDTH } from './constants';
 import { clamp } from './geometry';
 import { BALL_X, formation } from './formations';
 import { SchemeFamily } from './line/types';
+import { playbookReads } from './playbookReads';
 import type { Family, Formation, Play, PlayKind, SkillId, Vec } from './types';
 
 const p = (x: number, y: number): Vec => ({ x, y });
@@ -41,10 +42,13 @@ type Extra = Partial<Pick<Play, 'carrier' | 'playAction' | 'scheme'>>;
 /** Makes a play builder for one formation. */
 function book(formationId: string) {
   const f: Formation = formation(formationId);
-  return (family: Family, name: string, kind: PlayKind, tagline: string, routes: Routes, extra: Extra = {}): Play => ({
-    id: `${f.id}:${name.toLowerCase().replace(/\W+/g, '-')}`, formation: f, family, name, kind, tagline, ...extra,
-    routes: Object.fromEntries(Object.entries(routes).map(([id, r]) => [id, typeof r === 'string' ? route(f.spots[id as SkillId], r) : r])),
-  });
+  return (family: Family, name: string, kind: PlayKind, tagline: string, routes: Routes, extra: Extra = {}): Play => {
+    const id = `${f.id}:${name.toLowerCase().replace(/\W+/g, '-')}`;
+    return {
+      id, formation: f, family, name, kind, tagline, ...playbookReads(id), ...extra,
+      routes: Object.fromEntries(Object.entries(routes).map(([who, r]) => [who, typeof r === 'string' ? route(f.spots[who as SkillId], r) : r])),
+    };
+  };
 }
 
 const INSIDE = [p(25.8, -2.6), p(25.8, 1), p(26.4, 9)];

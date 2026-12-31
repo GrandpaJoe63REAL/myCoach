@@ -28,13 +28,22 @@ export function headline(result: PlayResult): string {
 
 /** Says why the play worked or failed, using the numbers that decided it. */
 export function explain(play: Play, call: DefenseCall, result: PlayResult, yourBall: boolean): string {
-  const main = result.outcome === 'run' ? explainRun(play, call, result) : explainPass(play, call, result);
+  const main = result.outcome === 'run' ? explainRun(play, call, result) : `${explainPass(play, call, result)}${explainRead(result)}`;
   const bad = result.outcome !== 'run' && result.outcome !== 'complete' ? true : result.yards < 4;
   if (!yourBall || !bad) return main;
   if (call.focus === play.kind && play.kind !== 'run') {
     return `${main} The AI was waiting for it, because you've called a lot of ${KIND_NAME[play.kind]}.`;
   }
   return call.disguised ? `${main} It lined up in a different look before the snap, then rotated.` : main;
+}
+
+const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth'];
+
+/** How the QB got to his receiver. The first read needs no explaining. */
+function explainRead({ facts }: PlayResult): string {
+  if (!facts.target) return '';
+  if (facts.alert) return ' The defense showed the look for the alert, so the QB went there first.';
+  return (facts.read ?? 1) > 1 ? ` That was the QB’s ${ORDINAL[facts.read! - 1]} read.` : '';
 }
 
 const blockerName = (r: PlayResult) => {

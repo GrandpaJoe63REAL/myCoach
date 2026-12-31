@@ -6,19 +6,26 @@ import type { SavedGame, Settings } from './storage';
 
 interface Props {
   saved: SavedGame | null;
+  /** How many plays you have made. */
+  playCount: number;
   settings: Settings;
   onSettings: (s: Settings) => void;
   onContinue: (saved: SavedGame) => void;
   onNew: () => void;
+  onCreate: () => void;
 }
 
 /** What you see when the game opens. */
-export function MainMenu({ saved, settings, onSettings, onContinue, onNew }: Props) {
+export function MainMenu({ saved, playCount, settings, onSettings, onContinue, onNew, onCreate }: Props) {
   const [page, setPage] = useState<'home' | 'new' | 'how' | 'settings'>('home');
   const home = () => setPage('home');
 
   const items: MenuItem[] = [
     { label: 'New game', detail: saved ? undefined : 'You get the ball first', onPick: () => (saved ? setPage('new') : onNew()) },
+    {
+      label: 'Playbook creator', onPick: onCreate,
+      detail: playCount ? `${playCount} ${playCount === 1 ? 'play' : 'plays'} saved` : 'Draw, rate and save your own plays',
+    },
     { label: 'How to play', onPick: () => setPage('how') },
     { label: 'Settings', onPick: () => setPage('settings') },
   ];

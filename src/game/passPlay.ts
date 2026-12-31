@@ -3,8 +3,9 @@ import { isLinebacker } from './alignment';
 import { DEFENSE_IDS } from './defense';
 import { clamp, clampToField, dist, lerp, mix, moveToward, pointAlong, turnAngle } from './geometry';
 import {
-  BASE_FORMATION, isBack, isSkill, OFFENSE_IDS, positionOf, RECEIVER_IDS as RECEIVERS, underCenter,
+  BASE_FORMATION, isSkill, OFFENSE_IDS, positionOf, RECEIVER_IDS as RECEIVERS, underCenter,
 } from './formations';
+import { progression } from './progression';
 import { protect, type PassProtection } from './line/passPro';
 import { rollSnap } from './line/trench';
 import { bell, between, type Rng } from './rng';
@@ -12,7 +13,12 @@ import type { DefenseCall, DefenseId, Formation, OffenseId, Play, PlayerId, Play
 
 const LAST_THROW = 4;
 /** Quick-game throws are timed to the QB's drop, so the ball comes out by now. */
-const QUICK_THROW = 1.8;
+const QUICK_THROW = 2;
+/** How long the QB looks at each read once the route has developed, before he moves on. */
+const LOOK_TIME = 0.3;
+/** Yards of space a receiver needs for the QB to throw. An alert is worth a tighter throw. */
+const OPEN = 2;
+const ALERT_OPEN = 1.4;
 const SPEED: Record<PlayerId, number> = {
   QB: 6, RB: 7.8, X: 8.6, H: 8.4, Z: 8.6, TE: 7.6, LT: 5, LG: 5, C: 5, RG: 5, RT: 5,
   DE1: 5.6, DT1: 5, DT2: 5, DE2: 5.6, WLB: 7, MLB: 6.9, SLB: 6.9, CB1: 8.6, CB2: 8.6, FS: 8.3, SS: 8,
@@ -177,7 +183,7 @@ function gapAtCatch(call: DefenseCall, shadow: Record<DefenseId, Vec>[], f: numb
 export function completionChance(separation: number, airYards: number, hurried: boolean): number {
   const open = 1 / (1 + Math.exp(-1.25 * (separation - 1.6)));
   const far = Math.max(0, airYards - 12) * 0.025;
-  return clamp(0.96 * open - far - (hurried ? 0.18 : 0), 0.04, 0.96);
+  return clamp(Math.min(0.96, 0.05 + 0.96 * open) - far - (hurried ? 0.18 : 0), 0.04, 0.96);
 }
 
 /** Chance that a ball which was not caught is picked off. Defenders jump throws they expect. */
@@ -214,24 +220,48 @@ export function resolvePass(play: Play, call: DefenseCall, yardsToGoal: number, 
     shadow.push({ ...live });
   }
 
-  // 2. Find the best throw before the pressure arrives.
+  // 2. The QB goes through his reads in order, and throws to the first one who is open.
   const firstThrow = play.playAction ? 1.9 : play.kind === 'screen' ? 1.3 : 0.8;
-  const deadline = Math.min(pressureTime, play.kind === 'quick' && !play.custom ? QUICK_THROW : LAST_THROW);
+  const deadline = Math.min(pressureTime, play.kind === 'quick' ? QUICK_THROW : LAST_THROW);
+  const { order, alert } = progression(play, call);
+  const at = (id: SkillId, f: number, vision: number): Throw => {
+    const runner = runners[id]!;
+    let catchFrame = f;
+    for (let i = 0; i < 3; i++) catchFrame = Math.min(lastFrame, f + Math.round(flightTime(quarterback[f], runner.at[catchFrame]) / FRAME_DT));
+    const spot = runner.at[catchFrame];
+    const separation = gapAtCatch(call, shadow, f, catchFrame, spot, rushers);
+    const score = vision + Math.min(separation, 4.5) + clamp(spot.y, -3, 22) * 0.12 - f * FRAME_DT * 0.3;
+    return { frame: f, target: id, catchFrame, spot, separation, score };
+  };
+  const better = (a: Throw | null, b: Throw) => (!a || b.score > a.score ? b : a);
   let best: Throw | null = null;
   let fallback: Throw | null = null;
-  for (const [id, runner] of Object.entries(runners) as [SkillId, Runner][]) {
-    // The QB does not see everyone equally well, and on a screen looks for the back.
-    const vision = bell(rng) * 0.35 + (play.kind === 'screen' && id === screenTarget(play) ? 3 : isBack(play.formation, id) ? -1.6 : 0);
-    for (let f = Math.round(firstThrow / FRAME_DT); f * FRAME_DT <= deadline; f++) {
-      let catchFrame = f;
-      for (let i = 0; i < 3; i++) catchFrame = Math.min(lastFrame, f + Math.round(flightTime(quarterback[f], runner.at[catchFrame]) / FRAME_DT));
-      const spot = runner.at[catchFrame];
-      const separation = gapAtCatch(call, shadow, f, catchFrame, spot, rushers);
-      const score = vision + Math.min(separation, 4.5) + clamp(spot.y, -3, 22) * 0.12 - f * FRAME_DT * 0.3;
-      const option: Throw = { frame: f, target: id, catchFrame, spot, separation, score };
-      if (f * FRAME_DT >= runner.readyAt) {
-        if (!best || score > best.score) best = option;
-      } else if (!fallback || score > fallback.score) fallback = option;
+  let clock = firstThrow;
+  const seen: { id: SkillId; vision: number }[] = [];
+  for (const id of order) {
+    if (clock > deadline) break;
+    const { readyAt } = runners[id]!;
+    // The QB does not see everyone equally well.
+    const vision = bell(rng) * 0.35;
+    seen.push({ id, vision });
+    const until = Math.max(clock, readyAt) + LOOK_TIME;
+    let look: Throw | null = null;
+    for (let f = Math.round(clock / FRAME_DT); f * FRAME_DT <= Math.min(until, deadline); f++) {
+      if (f * FRAME_DT >= readyAt) look = better(look, at(id, f, vision));
+      else fallback = better(fallback, at(id, f, vision));
+    }
+    clock = until;
+    if (look && look.separation + vision >= (id === alert ? ALERT_OPEN : OPEN)) {
+      best = look;
+      break;
+    }
+  }
+  if (!best) {
+    // Nobody was open on the way through. With time left, he comes back to whoever is.
+    for (const { id, vision } of seen) {
+      for (let f = Math.round(Math.max(firstThrow, Math.min(clock, deadline - 0.2)) / FRAME_DT); f * FRAME_DT <= deadline; f++) {
+        if (f * FRAME_DT >= runners[id]!.readyAt) best = better(best, at(id, f, vision));
+      }
     }
   }
 
@@ -249,6 +279,9 @@ export function resolvePass(play: Play, call: DefenseCall, yardsToGoal: number, 
     return finishSack(play, call, yardsToGoal, runners, shadow, quarterback, rush, pressureTime, facts);
   }
 
+  facts.read = order.indexOf(choice.target) + 1;
+  facts.reads = order.length;
+  facts.alert = choice.target === alert || undefined;
   const hurried = !best || choice.frame * FRAME_DT > pressureTime - 0.12;
   // A QB on the move stops to throw, so the rush chases him to there and no further.
   if (play.routes.QB) rush = protect(play, call, quarterback.map((at, f) => (f > choice.frame ? quarterback[choice.frame] : at)), luck, rush.protection);

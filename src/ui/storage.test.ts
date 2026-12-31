@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { finishSnap, newGame, nextDown, simulateDrive, snapOffense } from '../game/gameState';
 import { PLAYBOOK } from '../game/playbook';
 import { seededRng } from '../game/rng';
-import { loadGame, loadSettings, saveGame, saveSettings, startGame } from './storage';
+import { EMPTY_DRAWING, setPreset } from '../game/customPlay';
+import { loadDraft, loadGame, loadPlays, loadSettings, playFrom, playName, saveDraft, saveGame, savePlays, saveSettings, startGame, type SavedPlay } from './storage';
 
 const store = new Map<string, string>();
 beforeEach(() => {
@@ -69,5 +70,45 @@ describe('settings', () => {
       else game = nextDown(game, rng);
     }
     expect(game.clock).toBeLessThanOrEqual(180);
+  });
+});
+
+describe('saved plays', () => {
+  const drawing = { ...setPreset(EMPTY_DRAWING, 'X', { tree: 'outside', name: 'Slant' }), alert: { id: 'X', look: 'soft' } as const };
+  const saved = (id: string, name: string): SavedPlay => ({ id, name, drawing });
+
+  it('come back with their reads and alert, ready to call in a game', () => {
+    expect(loadPlays()).toEqual([]);
+    expect(savePlays([saved('a', 'Zip'), saved('b', 'Zap')])).toBe(true);
+    const play = playFrom(loadPlays()[1]);
+    expect(play).toMatchObject({ id: 'mine:b', name: 'Zap', alert: { id: 'X', look: 'soft' } });
+    const rng = seededRng(2);
+    const game = snapOffense(newGame(rng), play, rng);
+    expect(game.report?.play?.name).toBe('Zap');
+    saveGame({ ...startGame(rng, 300), game, mode: 'mine' });
+    expect(loadGame()).toMatchObject({ mode: 'mine', game: { report: { play: { name: 'Zap' } } } });
+  });
+
+  it('skip damaged entries and say when nothing can be stored', () => {
+    savePlays([saved('a', 'Zip')]);
+    const [key] = store.keys();
+    store.set(key, JSON.stringify([{ id: 'x' }, null, saved('a', 'Zip')]));
+    expect(loadPlays().map((p) => p.name)).toEqual(['Zip']);
+    localStorage.setItem = () => { throw new Error('full'); };
+    expect(savePlays([])).toBe(false);
+  });
+
+  it('never share a name', () => {
+    const plays = [saved('a', 'Zip'), saved('b', 'Play 3')];
+    expect(playName(' Zap ', plays)).toBe('Zap');
+    expect(playName('zip', plays)).toBe('zip 2');
+    expect(playName('Zip', plays, 'a')).toBe('Zip');
+    expect(playName('', plays)).toBe('Play 4');
+  });
+
+  it('keep what was on the board', () => {
+    expect(loadDraft()).toEqual({ drawing: EMPTY_DRAWING, name: '', editing: null });
+    saveDraft({ drawing, name: 'Half done', editing: 'a' });
+    expect(loadDraft()).toEqual({ drawing, name: 'Half done', editing: 'a' });
   });
 });

@@ -242,6 +242,67 @@ select:disabled { opacity: 0.5; }
   .banner-actions button { flex: 1; }
 }
 
+/* QB reads */
+.read-badges { pointer-events: none; }
+.read-badges circle { fill: var(--chalk); stroke: #141a19; stroke-width: 1.4; }
+.read-badges text { font: 700 11px var(--display); fill: #141a19; text-anchor: middle; }
+.read-badges .alert circle { fill: var(--ai); }
+.reads { display: grid; gap: 8px; }
+.reads h3 { margin: 0; font: 700 20px/1.1 var(--display); }
+.reads h3:not(:first-child) { margin-top: 6px; }
+.reads p { font-size: 15px; color: var(--dim); }
+.reads ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.reads li { display: grid; grid-template-columns: 26px minmax(0, 1fr) 44px 44px; align-items: center; gap: 6px; font-size: 15px; color: var(--dim); }
+.reads li strong { color: var(--you); font: 600 18px var(--display); }
+.reads li button { padding: 0; }
+.read-number { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--chalk); color: #141a19; font: 700 16px/1 var(--display); }
+.alert-pick { display: grid; gap: 6px; }
+
+input[type='text'] {
+  width: 100%; min-height: 44px; padding: 0 12px; font: 600 16px/1.1 Barlow, system-ui, sans-serif;
+  color: var(--chalk); background: #0a0e0e; border: 1px solid var(--line); border-radius: 6px;
+}
+input[type='text']::placeholder { color: var(--dim); font-weight: 400; }
+input[type='text']:focus-visible { outline: 3px solid var(--scrimmage); outline-offset: 2px; }
+.empty { padding: 18px; background: var(--panel); border-radius: 8px; color: var(--dim); }
+.save-drawn { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 14px; background: var(--panel); border-radius: 8px; }
+.save-drawn p { grid-column: 1 / -1; font-size: 15px; color: var(--dim); }
+.save-drawn p:empty { display: none; }
+
+/* Playbook creator */
+.creator .board { position: static; box-shadow: none; }
+.save-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 18px; min-height: 68px; background: var(--panel); border-radius: 10px 10px 0 0; }
+.save-bar input, .save-bar p { flex: 1 1 220px; }
+.rating { display: grid; gap: 14px; margin-top: 16px; padding: 16px 18px; background: var(--panel); border-radius: 10px; }
+.rating header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.rating h2, .saved h2 { font-size: 28px; }
+.rating .tabs { background: #0a0e0e; }
+.rating-wait { display: grid; align-content: center; gap: 10px; min-height: 90px; color: var(--dim); }
+.overall { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 18px; }
+.overall strong { font: 700 64px/0.9 var(--display); min-width: 1.7em; font-variant-numeric: tabular-nums; }
+b.strong, .overall .strong { color: var(--good); }
+b.weak, .overall .weak { color: var(--ai); }
+.rating ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 6px; }
+.rating li button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; width: 100%; padding: 9px 12px; text-align: left; }
+.rating li button[aria-pressed='true'] { border-color: var(--you); box-shadow: 0 0 0 1px var(--you); }
+.rating li b { font-variant-numeric: tabular-nums; }
+.rating li .bar, .rating li small { grid-column: 1 / -1; }
+.rating li small { font-size: 14px; font-weight: 400; color: var(--dim); }
+.rating .bar { background: #0a0e0e; }
+.rating .bar .strong { background: var(--good); }
+.rating .bar .weak { background: var(--ai); }
+.rating .bar .average { background: var(--you); }
+.fine { font-size: 14px; color: var(--dim); }
+.saved { display: grid; gap: 12px; margin-top: 22px; }
+.saved header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 44px; }
+.saved header p { color: var(--dim); }
+.saved > ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 12px; }
+.saved .card { width: 100%; border-radius: 8px 8px 0 0; }
+.saved li > div { display: flex; }
+.saved li > div button { flex: 1 1 auto; padding: 0 8px; font-size: 14px; border-top: 0; border-radius: 0; }
+.saved li > div button:first-child { border-radius: 0 0 0 8px; }
+.saved li > div button:last-child { border-radius: 0 0 8px 0; }
+
 /* Menus */
 .menu-list { list-style: none; padding: 0; display: grid; gap: 4px; }
 .menu-list button {

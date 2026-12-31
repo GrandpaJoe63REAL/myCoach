@@ -52,6 +52,8 @@ export function HowToPlay() {
     <ol className="how-to">
       <li><b>Read the defense.</b> Count the deep safeties before you pick a play. The AI often lines up in one coverage and plays another.</li>
       <li><b>Call or draw a play.</b> Choose a formation and a play from the playbook, or open Draw play to set your own players and routes.</li>
+      <li><b>Set the QB’s reads.</b> He looks at receivers in the order on the board and throws to the first one open. An alert, marked A, goes first when the defense shows the right look.</li>
+      <li><b>Build a playbook.</b> In the playbook creator, draw plays one after another and see how each does against every coverage. Call them in a game from My plays.</li>
       <li><b>Snap the ball.</b> The play runs in 3D. Afterward, the breakdown tells you why it worked or didn't.</li>
       <li><b>Mix it up.</b> The AI tracks your last 8 calls. Repeat a type of play and it will be waiting.</li>
       <li><b>Stop the AI.</b> When it has the ball, call the coverages yourself or skip to your next drive.</li>

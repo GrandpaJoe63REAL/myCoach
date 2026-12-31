@@ -2,6 +2,7 @@ import { clearRoutes, hasDrawing, mirror, setFormation, setPreset, type Drawing 
 import { changePackage, labelOf, PACKAGE_IDS, packageShort, playerName, ruleProblem, SKILL_IDS } from '../game/formations';
 import type { PackageId, SkillId } from '../game/types';
 import { FormationSelect } from './FormationSelect';
+import { ReadsEditor } from './ReadsEditor';
 import { RouteSelect } from './RouteSelect';
 
 export type DrawTool = 'move' | 'routes';
@@ -70,6 +71,7 @@ export function DrawControls({ drawing, onChange, tool, onTool, disabled }: Prop
           ))}
         </tbody>
       </table>
+      <ReadsEditor drawing={drawing} onChange={onChange} disabled={disabled} />
       <div className="draw-actions">
         <button type="button" disabled={disabled} onClick={() => onChange(mirror(drawing))}>Flip left and right</button>
         <button type="button" onClick={() => onChange(clearRoutes(drawing))} disabled={disabled || !hasDrawing(drawing)}>Clear routes</button>

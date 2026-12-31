@@ -56,10 +56,11 @@ describe('resolvePlay', () => {
     expect(average(play('inside-zone'), show('prevent'))).toBeGreaterThan(average(play('inside-zone'), show('manBlitz')) + 2);
   });
 
-  it('makes the counter matter: a defense sitting on your play type does better', () => {
-    for (const [id, c] of [['inside-zone', 'baseMan'], ['pa-seam', 'cover2'], ['quick-slants', 'cover3']] as const) {
-      expect(average(play(id), show(c, play(id).kind))).toBeLessThan(average(play(id), show(c)));
-    }
+  it('makes the counter matter: a defense sitting on your play type does better', { timeout: 20_000 }, () => {
+    // Averaged over the coverages it calls most: with a progression, taking away one read can open up another.
+    const usual: CoverageId[] = ['baseMan', 'cover2', 'cover3', 'quarters', 'fireZone', 'cover6'];
+    const mean = (p: Play, focus: PlayKind | null) => usual.reduce((sum, c) => sum + average(p, show(c, focus), 100), 0) / usual.length;
+    for (const id of ['inside-zone', 'pa-seam', 'quick-slants']) expect(mean(play(id), play(id).kind)).toBeLessThan(mean(play(id), null));
   });
 
   it('completes more passes with more separation', () => {

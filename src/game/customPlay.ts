@@ -1,5 +1,6 @@
 import { clampToField, dist, pathLength, simplify } from './geometry';
 import { BALL_X, BASE_FORMATION, flip, isBack, RECEIVER_IDS } from './formations';
+import type { Alert } from './progression';
 import { presetPath, type PresetPick } from './routeTree';
 import type { Formation, Play, PlayKind, SkillId, Vec } from './types';
 
@@ -10,6 +11,9 @@ export interface Drawing {
   handoffTo: SkillId | null;
   /** Who is running a route from the menu. Their path is in `paths` too. */
   presets: Partial<Record<SkillId, PresetPick>>;
+  /** The QB's reads in order. Missing until you change them, so they follow the routes. */
+  reads?: SkillId[];
+  alert?: Alert;
 }
 
 export const EMPTY_DRAWING: Drawing = { formation: BASE_FORMATION, paths: {}, handoffTo: null, presets: {} };
@@ -96,7 +100,7 @@ export function drawingProblem(d: Drawing): string | null {
   return null;
 }
 
-export function buildCustomPlay(d: Drawing): Play {
+export function buildCustomPlay(d: Drawing, as: { id: string; name: string } = { id: 'custom', name: 'Your drawn play' }): Play {
   const { formation } = d;
   const { spots } = formation;
   const routes: Play['routes'] = {};
@@ -113,7 +117,7 @@ export function buildCustomPlay(d: Drawing): Play {
     routes[carrier] = [{ x: spots.QB.x + from, y: Math.min(spots.QB.y - 0.8, -3.4) }, ...routes[carrier]!];
   }
   return {
-    id: 'custom', formation, name: 'Your drawn play', custom: true, carrier, routes,
+    ...as, formation, custom: true, carrier, routes, reads: d.reads, alert: d.alert,
     kind: carrier ? 'run' : classify(formation, routes),
     tagline: 'Drawn on the field.',
   };

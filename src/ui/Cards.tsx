@@ -1,23 +1,14 @@
 import { makeCall } from '../game/alignment';
 import { COVERAGE_IDS, COVERAGES, DEFENSE_IDS } from '../game/defense';
-import { BASE_FORMATION, OFFENSE_IDS } from '../game/formations';
+import { BASE_FORMATION } from '../game/formations';
 import { playsFor } from '../game/playbook';
 import type { CoverageId, Formation, Play } from '../game/types';
-import { CoverageLines, PlayLines, U } from './diagram';
+import { CoverageLines, U } from './diagram';
 import { FormationSelect } from './FormationSelect';
+import { CardField, PlayCard } from './PlayCard';
+import { playFrom, type SavedPlay } from './storage';
 
-const KIND_TAG = { run: 'Run', quick: 'Quick pass', deep: 'Deep pass', screen: 'Screen' };
 const FAMILY_TAG = { man: 'Man', zone: 'Zone', blitz: 'Blitz' };
-
-/** Faint yard lines behind a play diagram, and the line of scrimmage. */
-function CardField({ top }: { top: number }) {
-  return (
-    <>
-      {[50, -50, -100, -150, -200, -250].filter((y) => y > top).map((y) => <line key={y} className="card-yard" x1="0" x2="533" y1={y} y2={y} />)}
-      <line className="scrimmage" x1="0" x2="533" y1="0" y2="0" />
-    </>
-  );
-}
 
 interface PlaybookProps {
   formation: Formation;
@@ -36,19 +27,34 @@ export function Playbook({ formation, onFormation, selected, onSelect, disabled 
       </div>
       <div className="cards">
         {playsFor(formation.id).map((play) => (
-          <button key={play.id} type="button" className="card" aria-pressed={selected === play.id} disabled={disabled} onClick={() => onSelect(play)}>
-            <svg viewBox="0 -200 533 280" aria-hidden="true">
-              <CardField top={-200} />
-              <PlayLines play={play} />
-              {OFFENSE_IDS.map((id) => <circle key={id} className="dot you" cx={formation.spots[id].x * U} cy={-formation.spots[id].y * U} r="9" />)}
-            </svg>
-            <strong>{play.name}</strong>
-            <small>{KIND_TAG[play.kind]}</small>
+          <PlayCard key={play.id} play={play} selected={selected === play.id} disabled={disabled} onSelect={() => onSelect(play)}>
             <p>{play.tagline}</p>
-          </button>
+          </PlayCard>
         ))}
       </div>
     </>
+  );
+}
+
+interface SavedPlaysProps {
+  plays: SavedPlay[];
+  selected?: string;
+  onSelect: (p: Play) => void;
+  disabled: boolean;
+}
+
+/** The plays you saved, ready to call. */
+export function SavedPlays({ plays, selected, onSelect, disabled }: SavedPlaysProps) {
+  if (plays.length === 0) {
+    return <p className="empty">You have no saved plays yet. Save one from Draw play, or make a whole set in the playbook creator on the main menu.</p>;
+  }
+  return (
+    <div className="cards">
+      {plays.map((saved) => {
+        const play = playFrom(saved);
+        return <PlayCard key={saved.id} play={play} selected={selected === play.id} disabled={disabled} onSelect={() => onSelect(play)}><p>{play.formation.name}</p></PlayCard>;
+      })}
+    </div>
   );
 }
 

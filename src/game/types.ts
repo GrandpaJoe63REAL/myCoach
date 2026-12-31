@@ -1,4 +1,5 @@
 import type { Front, SchemeFamily } from './line/types';
+import type { Alert } from './progression';
 
 /**
  * Coordinates: x runs 0..53.33 yards across the field (left to right).
@@ -53,6 +54,9 @@ export interface Play {
   /** How the line blocks it. Missing means the line works it out from the play. */
   scheme?: SchemeFamily;
   custom?: boolean;
+  /** The order the QB looks at his receivers. Anyone with a route who is missing comes after these. */
+  reads?: SkillId[];
+  alert?: Alert;
 }
 
 export type CoverageId =
@@ -116,6 +120,11 @@ export interface PlayFacts {
   climbs?: number;
   stunt?: boolean;
   target?: SkillId;
+  /** Which read the ball went to, counting from 1, and how many there were. */
+  read?: number;
+  reads?: number;
+  /** The throw went to the alert, because the defense showed its look. */
+  alert?: boolean;
   separation?: number;
   nearest?: DefenseId;
   throwDepth?: number;

@@ -98,10 +98,13 @@ const USUAL_FRONT: Record<Front, number> = { Odd: 30, Even: 70, Bear: 0 };
 
 /** Picks the defense before the player calls a play, so it can never peek. */
 export function callDefense(s: Situation, history: CallRecord[], rng: Rng): DefenseCall {
-  const coverage = pickWeighted(rng, coverageWeights(s, history));
-  const focus = findFocus(history);
+  return dressUp(pickWeighted(rng, coverageWeights(s, history)), s.yardsToGoal, findFocus(history), rng);
+}
+
+/** Gives a coverage its front, and sometimes a disguise. */
+export function dressUp(coverage: CoverageId, yardsToGoal: number, focus: PlayKind | null, rng: Rng): DefenseCall {
   const front = pickWeighted(rng, FRONTS[coverage] ?? USUAL_FRONT);
   const disguised = coverage !== 'prevent' && rng() < DISGUISE_RATE;
   // It lines up against the base formation until you show it another one.
-  return makeCall(coverage, s.yardsToGoal, { focus, front, shown: disguised ? pickDisguise(coverage, rng) : coverage });
+  return makeCall(coverage, yardsToGoal, { focus, front, shown: disguised ? pickDisguise(coverage, rng) : coverage });
 }

@@ -44,7 +44,7 @@ export function resolveRun(play: Play, call: DefenseCall, yardsToGoal: number, r
   const ballOn = 100 - yardsToGoal;
   const raw = film.touchdown ? yardsToGoal : Math.min(Math.round(film.end.y), yardsToGoal - 1);
   const safety = ballOn + raw <= 0;
-  const yards = safety ? -ballOn : raw;
+  const yards = safety ? -ballOn : raw + 0; // never -0, which a saved game would not keep
 
   const ball = film.carrier.map((at, frame) => {
     const handed = play.carrier === 'QB' ? 1 : Math.min(1, (frame * FRAME_DT) / HANDOFF_TIME) ** 2;
