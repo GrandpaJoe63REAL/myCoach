@@ -1,191 +1,23 @@
-import { useMemo, useState } from 'react';
-import { buildCustomPlay, drawingProblem, EMPTY_DRAWING, hasDrawing, type Drawing } from '../game/customPlay';
-import { COVERAGES } from '../game/defense';
-import {
-  canKickFieldGoal, canPunt, describeSpot, downText, finishSnap, kick, newDrive, newGame, nextDown, resolveAiKick,
-  simulateDrive, snapDefense, snapOffense, takeOverDefense, yardsToGoal, yourDefense, type GameState,
-} from '../game/gameState';
-import { fieldGoalDistance } from '../game/offenseAI';
-import { FORMATION } from '../game/playbook';
-import type { CoverageId, Play, PlayerId, Shell, Vec } from '../game/types';
-import { Banner } from './Banner';
-import { CoverageBook, Playbook } from './Cards';
-import { CoverageLines, PlayLines } from './diagram';
-import { DrawControls } from './DrawControls';
-import { FieldView } from './FieldView';
-import { Hud } from './Hud';
-import { TendencyPanel } from './TendencyPanel';
-import { sampleFrame, usePlayback, type Speed } from './usePlayback';
+import { useState } from 'react';
+import { Game } from './Game';
+import { MainMenu } from './MainMenu';
+import { loadGame, loadSettings, saveSettings, startGame, type SavedGame, type Settings } from './storage';
 
-const rng = Math.random;
-
-const LOOK_TEXT: Record<Shell, string> = {
-  'none-high': 'No safety is deep. It looks like a blitz.',
-  'one-high': 'One safety is deep. It looks like Cover 1, Cover 3 or a zone blitz.',
-  'two-high': 'Two safeties are deep. It looks like Cover 2, Tampa 2, 2-Man, Quarters or Cover 6.',
-  prevent: 'Everyone is backed up. It looks like Prevent.',
-};
-
+/** Switches between the main menu and a game. */
 export function App() {
-  const [game, setGame] = useState<GameState>(() => newGame(rng));
-  const [play, setPlay] = useState<Play | null>(null);
-  const [coverage, setCoverage] = useState<CoverageId | null>(null);
-  const [mode, setMode] = useState<'playbook' | 'draw'>('playbook');
-  const [drawing, setDrawing] = useState<Drawing>(EMPTY_DRAWING);
-  const [run, setRun] = useState(0);
-  const [speed, setSpeed] = useState<Speed>('live');
-  const [replaying, setReplaying] = useState(false);
+  const [settings, setSettings] = useState<Settings>(loadSettings);
+  const [playing, setPlaying] = useState<SavedGame | null>(null);
 
-  const { phase, report } = game;
-  const showing = phase === 'live' || phase === 'result' ? report : null;
-  const frame = usePlayback(showing?.result, run, speed, () => {
-    setReplaying(false);
-    setGame(finishSnap);
-  });
-
-  const update = (next: GameState) => {
-    setGame(next);
-    setPlay(null);
-    setReplaying(false);
-  };
-  const snap = (next: GameState) => {
-    if (next === game) return;
-    setSpeed('live');
-    setRun(run + 1);
-    setGame(next);
+  const change = (next: Settings) => {
+    setSettings(next);
+    saveSettings(next);
   };
 
-  const spot = showing?.spot ?? game;
-  const yourBall = spot.possession === 'you';
-  const calling = phase === 'call';
-  const drawMode = mode === 'draw' && yourBall;
-  const custom = useMemo(() => (hasDrawing(drawing) ? buildCustomPlay(drawing) : null), [drawing]);
-  const chosen = drawMode ? custom : play;
-  const problem = drawMode ? drawingProblem(drawing) : null;
-  const aiKick = calling && game.offense && game.offense.type !== 'play' ? game.offense.type : null;
-
-  // What is standing on the field right now.
-  let players: Partial<Record<PlayerId, Vec>>;
-  let ball: Vec = FORMATION.QB;
-  if (showing?.result) {
-    ({ players, ball } = sampleFrame(showing.result, frame));
-  } else {
-    const look = game.defense?.look ?? (coverage && !yourBall ? yourDefense(coverage, yardsToGoal(game)).look : null);
-    players = phase === 'final' ? {} : { ...FORMATION, ...(calling && look ? look : {}) };
-  }
-
-  const snapBall = () => {
-    if (yourBall && chosen && !problem) snap(snapOffense(game, chosen, rng));
-    if (!yourBall && coverage) snap(snapDefense(game, coverage, rng));
-  };
-
+  if (playing) return <Game start={playing} settings={settings} onSettings={change} onQuit={() => setPlaying(null)} />;
   return (
-    <div className="app">
-      <Hud game={game} spot={spot} onNewDrive={() => update(newDrive(game, rng))} onReset={() => { setDrawing(EMPTY_DRAWING); update(newGame(rng)); }} />
-      <main>
-        <div className="board">
-          {renderBanner()}
-          <FieldView
-            spot={spot} players={players} ball={ball}
-            drawing={calling && drawMode ? drawing : undefined} onDraw={setDrawing}
-            label={`Football field. ${downText(spot)}, ball on ${describeSpot(spot)}.`}
-          >
-            {showing?.play && <PlayLines play={showing.play} faded />}
-            {calling && yourBall && chosen && <PlayLines play={chosen} />}
-            {calling && !yourBall && !aiKick && coverage && <CoverageLines coverage={coverage} look={yourDefense(coverage, yardsToGoal(game)).look} />}
-          </FieldView>
-          {renderActions()}
-        </div>
-        <aside>
-          {yourBall ? (
-            <>
-              <div className="tabs" role="group" aria-label="How to call the play">
-                <button type="button" aria-pressed={!drawMode} onClick={() => setMode('playbook')}>Playbook</button>
-                <button type="button" aria-pressed={drawMode} onClick={() => setMode('draw')}>Draw play</button>
-              </div>
-              {drawMode
-                ? <DrawControls drawing={drawing} onClear={() => setDrawing(EMPTY_DRAWING)} />
-                : <Playbook selected={play?.id} onSelect={setPlay} disabled={!calling} />}
-            </>
-          ) : (
-            <>
-              <h2 className="panel-title">Call your defense</h2>
-              <CoverageBook selected={coverage ?? undefined} onSelect={setCoverage} disabled={!calling || !!aiKick} />
-            </>
-          )}
-          <TendencyPanel calls={yourBall ? game.yourCalls : game.aiCalls} yours={yourBall} />
-        </aside>
-      </main>
-    </div>
+    <MainMenu
+      saved={loadGame()} settings={settings} onSettings={change}
+      onContinue={setPlaying} onNew={() => setPlaying(startGame(Math.random, settings.quarterSeconds))}
+    />
   );
-
-  function renderBanner() {
-    if (phase === 'final') {
-      const { you, ai } = game.score;
-      return (
-        <Banner tone={you > ai ? 'good' : you < ai ? 'bad' : 'even'} title={you > ai ? 'You win' : you < ai ? 'The AI wins' : 'Tie game'}
-          actions={<button type="button" className="primary" onClick={() => update(newGame(rng))}>Play again</button>}>
-          Final score: you {you}, AI {ai}.
-        </Banner>
-      );
-    }
-    if (phase === 'live') return <Banner title={yourBall ? showing!.play!.name : 'The AI snaps it'}>The ball is live.</Banner>;
-    if (phase === 'result' && report) {
-      const matchup = report.play && report.call ? `${report.play.name} vs. ${COVERAGES[report.call.coverage].name}` : undefined;
-      return (
-        <Banner tone={report.tone} title={report.headline} matchup={matchup}
-          actions={
-            <>
-              {report.result && (
-                <button type="button" disabled={replaying} onClick={() => { setSpeed('slow'); setReplaying(true); setRun(run + 1); }}>Slow replay</button>
-              )}
-              <button type="button" className="primary" onClick={() => update(nextDown(game, rng))}>Continue</button>
-            </>
-          }>
-          {report.detail} {report.note && <b>{report.note}</b>}
-        </Banner>
-      );
-    }
-    if (phase === 'choice') {
-      return (
-        <Banner title="The AI has the ball"
-          actions={
-            <>
-              <button type="button" onClick={() => update(simulateDrive(game, rng))}>Simulate to my next drive</button>
-              <button type="button" className="primary" onClick={() => update(takeOverDefense(game))}>Call the defense</button>
-            </>
-          }>
-          It starts at {describeSpot(game)}. Do you want to call the defense, or skip to your next drive?
-        </Banner>
-      );
-    }
-    if (aiKick) {
-      return (
-        <Banner title={aiKick === 'punt' ? 'The AI is punting' : 'The AI is trying a field goal'}
-          actions={<button type="button" className="primary" onClick={() => update(resolveAiKick(game, rng))}>Watch the kick</button>}>
-          {aiKick === 'punt' ? 'You held it. You get the ball next.' : `It's a ${fieldGoalDistance(yardsToGoal(game))}-yd attempt.`}
-        </Banner>
-      );
-    }
-    if (yourBall) return <Banner title={downText(game)}>{LOOK_TEXT[game.defense!.lookShell]} It could also be a disguise.</Banner>;
-    return <Banner title={downText(game)}>The AI has already picked its play. Choose a coverage to stop it.</Banner>;
-  }
-
-  function renderActions() {
-    if (!calling || aiKick) return <div className="actions" />;
-    const hint = yourBall
-      ? problem && drawMode ? problem : chosen ? `${chosen.name} is ready.` : 'Pick a play to preview it on the field.'
-      : coverage ? `${COVERAGES[coverage].name} is ready.` : 'Pick a coverage to preview it on the field.';
-    return (
-      <div className="actions">
-        <p>{hint}</p>
-        {canPunt(game) && yourBall && <button type="button" onClick={() => update(kick(game, 'punt', rng))}>Punt</button>}
-        {canKickFieldGoal(game) && yourBall && (
-          <button type="button" onClick={() => update(kick(game, 'fieldGoal', rng))}>Kick {fieldGoalDistance(yardsToGoal(game))}-yd field goal</button>
-        )}
-        {!yourBall && <button type="button" onClick={() => update(simulateDrive(game, rng))}>Simulate the rest</button>}
-        <button type="button" className="primary snap" disabled={yourBall ? !chosen || !!problem : !coverage} onClick={snapBall}>Snap ball</button>
-      </div>
-    );
-  }
 }

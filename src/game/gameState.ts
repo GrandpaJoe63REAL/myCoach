@@ -1,15 +1,15 @@
 import {
   DRIVE_START, FIELD_GOAL_POINTS, FIELD_LENGTH, QUARTERS, QUARTER_SECONDS, SAFETY_POINTS, TOUCHBACK, TOUCHDOWN_POINTS,
 } from './constants';
+import { lineUp, makeCall } from './alignment';
 import { callDefense, type Situation } from './defenseAI';
-import { COVERAGES } from './defense';
 import { explain, headline } from './explain';
 import { clamp } from './geometry';
 import { fieldGoalChance, puntYards } from './kicking';
 import { callOffense, fieldGoalDistance, MAX_FIELD_GOAL, type OffenseCall } from './offenseAI';
 import { resolvePlay } from './resolvePlay';
 import { between, type Rng } from './rng';
-import type { CallRecord, CoverageId, DefenseCall, Play, PlayResult } from './types';
+import type { CallRecord, CoverageId, DefenseCall, Formation, Play, PlayResult } from './types';
 
 export type Team = 'you' | 'ai';
 export const other = (t: Team): Team => (t === 'you' ? 'ai' : 'you');
@@ -45,7 +45,10 @@ export interface Report {
 export interface GameState extends Spot {
   phase: Phase;
   quarter: number;
+  /** Seconds left in the quarter. */
   clock: number;
+  /** How long each quarter lasts. */
+  quarterSeconds: number;
   score: Record<Team, number>;
   yourCalls: CallRecord[];
   aiCalls: CallRecord[];
@@ -68,7 +71,7 @@ function situation(s: GameState): Situation {
   return {
     down: s.down, toGo: s.toGo, yardsToGoal: yardsToGoal(s),
     lead: s.possession === 'you' ? lead : -lead,
-    secondsLeft: (QUARTERS - s.quarter) * QUARTER_SECONDS + s.clock,
+    secondsLeft: (QUARTERS - s.quarter) * s.quarterSeconds + s.clock,
   };
 }
 
@@ -78,9 +81,9 @@ function commit(s: GameState, rng: Rng): GameState {
   return { ...s, defense: null, offense: callOffense(situation(s), s.yourCoverages, rng) };
 }
 
-export function newGame(rng: Rng): GameState {
+export function newGame(rng: Rng, quarterSeconds = QUARTER_SECONDS): GameState {
   return commit({
-    phase: 'call', quarter: 1, clock: QUARTER_SECONDS, score: { you: 0, ai: 0 },
+    phase: 'call', quarter: 1, clock: quarterSeconds, quarterSeconds, score: { you: 0, ai: 0 },
     possession: 'you', ...firstDown(DRIVE_START),
     yourCalls: [], aiCalls: [], yourCoverages: [],
     defense: null, offense: null, report: null, pending: null, callingDefense: false,
@@ -89,9 +92,9 @@ export function newGame(rng: Rng): GameState {
 
 /** A fresh set of downs for you. Keeps the score and the clock. */
 export function newDrive(s: GameState, rng: Rng): GameState {
-  if (s.quarter > QUARTERS || s.phase === 'final') return newGame(rng);
+  if (s.quarter > QUARTERS || s.phase === 'final') return newGame(rng, s.quarterSeconds);
   const base = s.pending ?? s;
-  if (base.phase === 'final') return newGame(rng);
+  if (base.phase === 'final') return newGame(rng, s.quarterSeconds);
   return commit({ ...base, phase: 'call', possession: 'you', ...firstDown(DRIVE_START), report: null, pending: null, callingDefense: false }, rng);
 }
 
@@ -109,7 +112,7 @@ function runClock({ state, note }: Change, seconds: number): Change {
   const clock = state.clock - seconds;
   if (clock > 0) return { state: { ...state, clock }, note };
   if (state.quarter >= QUARTERS) return { state: { ...state, clock: 0, phase: 'final' }, note: join(note, 'That is the end of the game.') };
-  const next = { ...state, quarter: state.quarter + 1, clock: QUARTER_SECONDS };
+  const next = { ...state, quarter: state.quarter + 1, clock: state.quarterSeconds };
   if (state.quarter === QUARTERS / 2) {
     // You took the opening kickoff, so the AI gets the ball after halftime.
     return { state: giveBall(next, 'ai', DRIVE_START), note: join(note, 'Halftime. The AI starts the second half with the ball.') };
@@ -163,7 +166,8 @@ function toneOf(s: GameState, r: PlayResult): Report['tone'] {
   return gain === (s.possession === 'you') ? 'good' : 'bad';
 }
 
-function snap(s: GameState, play: Play, call: DefenseCall, rng: Rng): GameState {
+function snap(s: GameState, play: Play, base: DefenseCall, rng: Rng): GameState {
+  const call = lineUp(base, play.formation, yardsToGoal(s));
   const result = resolvePlay(play, call, yardsToGoal(s), rng);
   const { state, note } = applyResult(s, result, rng);
   const record: CallRecord = { playId: play.id, kind: play.kind, yards: result.yards };
@@ -195,11 +199,8 @@ export function snapDefense(s: GameState, coverage: CoverageId, rng: Rng): GameS
   return snap(s, s.offense.play, yourDefense(coverage, yardsToGoal(s)), rng);
 }
 
-export function yourDefense(coverage: CoverageId, toGoal: number): DefenseCall {
-  const { align, shell } = COVERAGES[coverage];
-  const look = Object.fromEntries(Object.entries(align).map(([id, v]) => [id, { x: v.x, y: Math.min(v.y, toGoal + 8) }])) as DefenseCall['look'];
-  return { coverage, focus: null, disguised: false, look, lookShell: shell };
-}
+/** Your coverage, lined up against what the AI is showing. */
+export const yourDefense = (coverage: CoverageId, toGoal: number, against?: Formation): DefenseCall => makeCall(coverage, toGoal, {}, against);
 
 /** The animation is over: show the breakdown and the updated score. */
 export function finishSnap(s: GameState): GameState {
@@ -295,7 +296,7 @@ export function simulateDrive(s: GameState, rng: Rng): GameState {
     const call = state.offense ?? callOffense(situation(state), state.yourCoverages, rng);
     let change: Change;
     if (call.type === 'play') {
-      const defense = callDefense(situation(state), state.aiCalls, rng);
+      const defense = lineUp(callDefense(situation(state), state.aiCalls, rng), call.play.formation, yardsToGoal(state));
       const result = resolvePlay(call.play, defense, yardsToGoal(state), rng);
       change = applyResult(state, result, rng);
       plays++;

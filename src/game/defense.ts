@@ -5,7 +5,7 @@ export const DEFENSE_LABEL: Record<DefenseId, string> = {
   DE1: 'E', DT1: 'T', DT2: 'T', DE2: 'E', WLB: 'W', MLB: 'M', SLB: 'S', CB1: 'C', CB2: 'C', FS: 'FS', SS: 'SS',
 };
 export const DEFENSE_NAME: Record<DefenseId, string> = {
-  DE1: 'the left end', DT1: 'the tackle', DT2: 'the tackle', DE2: 'the right end',
+  DE1: 'the left end', DT1: 'the defensive tackle', DT2: 'the defensive tackle', DE2: 'the right end',
   WLB: 'the weak-side linebacker', MLB: 'the middle linebacker', SLB: 'the strong-side linebacker',
   CB1: 'the left corner', CB2: 'the right corner', FS: 'the free safety', SS: 'the strong safety',
 };
