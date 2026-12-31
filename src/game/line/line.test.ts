@@ -9,7 +9,7 @@ import { resolvePlay } from '../resolvePlay';
 import { seededRng } from '../rng';
 import { runPath } from '../runPlay';
 import type { DefenseCall, DefenseId, OffenseId, Play } from '../types';
-import { planFor } from './index';
+import { planFor, SCHEME_ABOUT, SCHEME_NAME, schemesFor, withBlocking } from './index';
 import { protect } from './passPro';
 import { simulateRun } from './runGame';
 import { scanFront, techniqueOf } from './scan';
@@ -234,4 +234,49 @@ describe('the fight at the line', () => {
     const results = Array.from({ length: 200 }, () => resolvePlay(p, makeCall('manBlitz', 99, { focus: 'run', front: Front.Bear }, p.formation), 99, rng));
     for (const r of results) expect(r.safety).toBe(1 + r.yards <= 0);
   });
+});
+
+describe('calling the blocking', () => {
+  it('has a plan for every play with every scheme it can be called with', () => {
+    for (const p of PLAYBOOK) {
+      for (const scheme of schemesFor(p)) {
+        const called = withBlocking(p, scheme);
+        for (const front of [Front.Odd, Front.Even, Front.Bear]) {
+          const { plans, scheme: used } = planFor(called, against(called, front));
+          expect(used).toBe(scheme);
+          expect(plans.map((x) => x.id).sort()).toEqual(blockersFor(p).sort());
+        }
+        expect(SCHEME_NAME[scheme] && SCHEME_ABOUT[scheme]).toBeTruthy();
+      }
+    }
+  });
+
+  it("keeps the play's own blocking when nothing is called, or the call doesn't fit", () => {
+    const run = play('gun-doubles:inside-zone');
+    const pass = PLAYBOOK.find((p) => p.kind === 'deep')!;
+    const screen = PLAYBOOK.find((p) => p.kind === 'screen')!;
+    expect(withBlocking(run, null)).toBe(run);
+    expect(withBlocking(run, SchemeFamily.SlidePass)).toBe(run);
+    expect(withBlocking(pass, SchemeFamily.Power)).toBe(pass);
+    expect(withBlocking(screen, SchemeFamily.SlidePass)).toBe(screen);
+  });
+
+  it('changes who blocks whom', () => {
+    const p = play('gun-doubles:inside-zone');
+    const power = planOf(withBlocking(p, SchemeFamily.Power), against(p));
+    expect(power.plans.some((x) => x.job === 'pull')).toBe(true);
+    expect(planOf(p, against(p)).plans.some((x) => x.job === 'pull')).toBe(false);
+  });
+
+  it('makes no run a sure thing, whatever blocking is called', () => {
+    for (const id of ['heavy-i:power', 'singleback:track', 'i-form:toss-sweep']) {
+      for (const scheme of schemesFor(play(id))) {
+        const rng = seededRng(5);
+        const p = withBlocking(play(id), scheme);
+        let yards = 0;
+        for (let i = 0; i < 80; i++) yards += resolvePlay(p, lineUp(makeCall(COVERAGE_IDS[i % COVERAGE_IDS.length], 65), p.formation, 65), 65, rng).yards;
+        expect(yards / 80, `${id} with ${scheme}`).toBeLessThan(8);
+      }
+    }
+  }, 30_000);
 });

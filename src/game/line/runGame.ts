@@ -1,7 +1,7 @@
 import { END_ZONE, FIELD_WIDTH, FRAME_DT } from '../constants';
 import { isLinebacker } from '../alignment';
 import { DEFENSE_IDS } from '../defense';
-import { isSkill, OFFENSE_IDS, positionOf, underCenter } from '../formations';
+import { BALL_X, isSkill, OFFENSE_IDS, positionOf, underCenter } from '../formations';
 import { clamp, dist, mix, pathLength, pointAlong } from '../geometry';
 import type { DefenseCall, DefenseId, OffenseId, Play, PlayerId, SkillId, Vec } from '../types';
 import { planBlocks } from './schemes';
@@ -28,6 +28,14 @@ const TACKLE_REACH = 0.85;
 const ARM_REACH = 0.65;
 /** Backs slow down to let pullers get in front. */
 const PATIENCE: Partial<Record<SchemeFamily, number>> = { Power: 0.8, Counter: 0.8, Track: 0.62 };
+/** Wider than this is a run around the end. */
+const WIDE = 5.5;
+/** Closer than this is a run up the middle. */
+const MIDDLE = 1.6;
+const STRAIGHT = new Set([SchemeFamily.InsideZone, SchemeFamily.Duo, SchemeFamily.Base]);
+const PULLS = new Set([SchemeFamily.Power, SchemeFamily.Counter, SchemeFamily.Track]);
+/** How much sooner the defense reads a run whose blocking goes somewhere else. */
+const GIVEAWAY = 0.4;
 const LANES = [-2.7, -1.8, -0.9, 0, 0.9, 1.8, 2.7];
 
 export interface RunFilm {
@@ -67,11 +75,16 @@ export function simulateRun(play: Play, call: DefenseCall, path: Vec[], yardsToG
   const tracks = Object.fromEntries([...OFFENSE_IDS, ...DEFENSE_IDS].map((p) => [p, [] as Vec[]])) as Record<PlayerId, Vec[]>;
   const others = {} as Record<SkillId, Vec>;
   for (const o of OFFENSE_IDS) if (isSkill(o)) others[o] = { ...f.spots[o] };
-  const reads = readTimes(play, call, protection.scheme, luck);
   const missed = new Map<DefenseId, number>();
   const top = sneak ? 3.9 : TOP_SPEED[positionOf(f, id)];
   const holeX = pointOfAttack(path).x;
   const { edge } = protection.read;
+  const wide = Math.abs(holeX - BALL_X);
+  const giveaway = misfit(protection.scheme, wide);
+  const reads = readTimes(play, call, protection.scheme, luck, giveaway);
+  const pullers = protection.plans.some((b) => b.job === 'pull' || b.job === 'lead');
+  // Linebackers can run with a wide play. Pullers and lead backs make them wait and sort it out.
+  const stretch = pullers ? FILL_PACE : Math.min(0.9, FILL_PACE + Math.max(0, wide - WIDE) * 0.16);
 
   const film: RunFilm = {
     tracks, carrier: [], end: runner.at, touchdown: false, outOfBounds: false, tackler: null, how: null, beat: null, brokenTackles: 0, climbs: 0,
@@ -105,8 +118,8 @@ export function simulateRun(play: Play, call: DefenseCall, path: Vec[], yardsToG
       const patient = committed || foe.blockers.length ? 1
         : foe.id === edge.playside || foe.id === edge.backside ? EDGE_PACE
         : foe.id.startsWith('D') && t < reads[foe.id] ? CHARGE_PACE
-        : foe.id.startsWith('D') || call.jobs[foe.id].type === 'rush' ? 0.72 : FILL_PACE;
-      foe.speed = CHASE[foe.id] * 0.96 * (stunned ? 0.15 : patient) * Math.min(1, 0.45 + t * 1.4);
+        : foe.id.startsWith('D') || call.jobs[foe.id].type === 'rush' ? 0.72 : stretch;
+      foe.speed = CHASE[foe.id] * 0.96 * (stunned ? 0.15 : patient + (1 - patient) * giveaway) * Math.min(1, 0.45 + t * 1.4);
       foe.goal = pursue(foe, play, call, runner, t, reads[foe.id], holeX, others, yardsToGoal);
     }
     trench.step(runner);
@@ -177,8 +190,18 @@ function finish(film: RunFilm, trench: Trench, runner: Mover, yardsToGoal: numbe
   if (!film.touchdown && runner.at.y >= yardsToGoal) film.touchdown = true;
 }
 
+/**
+ * From 0 to 1, how badly the blocking fits where the run is going. Straight-ahead blocking leaves nobody
+ * to lead a run outside, and pullers have nowhere to go on a run up the middle. The defense reads both early.
+ */
+function misfit(scheme: SchemeFamily, wide: number): number {
+  if (STRAIGHT.has(scheme)) return clamp((wide - MIDDLE) / 2.6, 0, 1);
+  if (PULLS.has(scheme)) return clamp((MIDDLE - wide) / MIDDLE, 0, 1);
+  return 0;
+}
+
 /** Seconds before each defender knows it's a run and where it is going. */
-function readTimes(play: Play, call: DefenseCall, scheme: SchemeFamily, luck: SnapLuck): Record<DefenseId, number> {
+function readTimes(play: Play, call: DefenseCall, scheme: SchemeFamily, luck: SnapLuck, giveaway: number): Record<DefenseId, number> {
   const keyed = call.focus === 'run';
   // Counters start the wrong way, and draws look like a pass.
   const fooled = scheme === SchemeFamily.Counter ? 0.3 : play.carrier === 'QB' && !underCenter(play.formation) ? 0.2 : 0;
@@ -189,7 +212,7 @@ function readTimes(play: Play, call: DefenseCall, scheme: SchemeFamily, luck: Sn
     // Zone droppers take a step back first. Rushers are already on the way in.
     const drop = job.type === 'zone' ? 0.08 : job.type === 'rush' ? -0.1 : 0;
     const soft = call.coverage === 'prevent' ? 0.25 : call.focus && !keyed ? 0.12 : 0;
-    return [id, Math.max(0.15, (base + slow + drop + soft) * (keyed ? 0.62 : 1) + luck.read[id])];
+    return [id, Math.max(0.15, (base + slow + drop + soft) * (keyed ? 0.62 : 1) * (1 - GIVEAWAY * giveaway) + luck.read[id])];
   })) as Record<DefenseId, number>;
 }
 

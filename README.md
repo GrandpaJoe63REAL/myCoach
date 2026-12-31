@@ -27,6 +27,7 @@ Then open the address it prints. `npm run build` makes one self-contained file, 
     - `schemes.ts`: one job per blocker for zone, gap, track, man and pass protection schemes
     - `trench.ts`: the state machine and contact, one frame at a time
     - `runGame.ts`, `passPro.ts`: runs a run, or a pass rush, on top of that
+    - `index.ts`: the plan for a play, and the blocking you can call for it
   - `runPlay.ts`: turns a run into a result
   - `passPlay.ts`: routes, coverage, separation, and running after the catch
   - `explain.ts`: why a play worked or failed

@@ -8,9 +8,11 @@ import {
 import { fieldGoalDistance } from '../game/offenseAI';
 import { BASE_FORMATION } from '../game/formations';
 import { lineUp } from '../game/alignment';
-import { FRONT_NAME, planFor, SCHEME_NAME } from '../game/line';
+import { FRONT_NAME, planFor, SCHEME_NAME, withBlocking } from '../game/line';
+import type { SchemeFamily } from '../game/line/types';
 import type { CoverageId, DefenseCall, Formation, Play, PlayerId, Shell, Vec } from '../game/types';
 import { Banner } from './Banner';
+import { BlockingSelect } from './BlockingSelect';
 import { CoverageBook, Playbook } from './Cards';
 import { CoverageLines, PlayLines } from './diagram';
 import { DrawControls, type DrawTool } from './DrawControls';
@@ -44,6 +46,7 @@ function blockingText(play: Play, call: DefenseCall | null): string {
 export function App() {
   const [game, setGame] = useState<GameState>(() => newGame(rng));
   const [play, setPlay] = useState<Play | null>(null);
+  const [blocking, setBlocking] = useState<SchemeFamily | null>(null);
   const [coverage, setCoverage] = useState<CoverageId | null>(null);
   const [mode, setMode] = useState<'playbook' | 'draw'>('playbook');
   const [formation, setFormation] = useState<Formation>(BASE_FORMATION);
@@ -62,9 +65,18 @@ export function App() {
     setGame(finishSnap);
   });
 
+  /** Each new play starts with its own blocking. */
+  const pickPlay = (next: Play | null) => {
+    setPlay(next);
+    setBlocking(null);
+  };
+  const pickMode = (next: 'playbook' | 'draw') => {
+    setMode(next);
+    if (next !== mode) setBlocking(null);
+  };
   const update = (next: GameState) => {
     setGame(next);
-    setPlay(null);
+    pickPlay(null);
     setReplaying(false);
   };
   const snap = (next: GameState) => {
@@ -81,7 +93,8 @@ export function App() {
   const in3d = can3d && view === '3d' && !!showing?.result;
   const drawMode = mode === 'draw' && yourBall;
   const custom = useMemo(() => (hasDrawing(drawing) ? buildCustomPlay(drawing) : null), [drawing]);
-  const chosen = drawMode ? custom : play;
+  const called = drawMode ? custom : play;
+  const chosen = called && withBlocking(called, blocking);
   const problem = drawMode ? drawingProblem(drawing) : null;
   const aiKick = calling && game.offense && game.offense.type !== 'play' ? game.offense.type : null;
 
@@ -129,14 +142,14 @@ export function App() {
           {yourBall ? (
             <>
               <div className="tabs" role="group" aria-label="How to call the play">
-                <button type="button" aria-pressed={!drawMode} onClick={() => setMode('playbook')}>Playbook</button>
-                <button type="button" aria-pressed={drawMode} onClick={() => setMode('draw')}>Draw play</button>
+                <button type="button" aria-pressed={!drawMode} onClick={() => pickMode('playbook')}>Playbook</button>
+                <button type="button" aria-pressed={drawMode} onClick={() => pickMode('draw')}>Draw play</button>
               </div>
               {drawMode
                 ? <DrawControls drawing={drawing} onChange={setDrawing} tool={tool} onTool={setTool} disabled={!calling} />
                 : <Playbook
-                    formation={formation} onFormation={(f) => { setFormation(f); setPlay(null); }}
-                    selected={play?.id} onSelect={setPlay} disabled={!calling}
+                    formation={formation} onFormation={(f) => { setFormation(f); pickPlay(null); }}
+                    selected={play?.id} onSelect={pickPlay} disabled={!calling}
                   />}
             </>
           ) : (
@@ -225,6 +238,9 @@ export function App() {
     return (
       <div className="actions">
         <p>{hint}</p>
+        {yourBall && called && defense && (
+          <BlockingSelect play={called} own={planFor(called, defense).scheme} called={blocking} onCall={setBlocking} />
+        )}
         {canPunt(game) && yourBall && <button type="button" onClick={() => update(kick(game, 'punt', rng))}>Punt</button>}
         {canKickFieldGoal(game) && yourBall && (
           <button type="button" onClick={() => update(kick(game, 'fieldGoal', rng))}>Kick {fieldGoalDistance(yardsToGoal(game))}-yd field goal</button>
