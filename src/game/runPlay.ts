@@ -1,20 +1,27 @@
 import { END_ZONE, FRAME_DT } from './constants';
-import { COVERAGES, DEFENSE_IDS } from './defense';
+import { isLinebacker } from './alignment';
+import { DEFENSE_IDS } from './defense';
 import { clampToField, dist, lerp, mix, moveToward, pathLength, pointAlong } from './geometry';
-import { FORMATION, OFFENSE_IDS } from './playbook';
+import { isInside, isSkill, OFFENSE_IDS, positionOf, underCenter } from './formations';
 import { bell, between, type Rng } from './rng';
 import type { DefenseCall, DefenseId, OffenseId, Play, PlayerId, PlayFacts, PlayResult, SkillId, Vec } from './types';
 
 const BOX_DEPTH = 5.8;
 const BASE_GAIN = 5.2;
 const YARDS_PER_EXTRA_BLOCKER = 1.7;
+/** Receivers are smaller, so packing them in tight is not a free extra blocker. */
+const RECEIVER_BLOCK = 0.7;
+const BLOCK_REACH = 9;
+/** The QB is slower than a back. A sneak is safer still, but never goes far. */
+const KEEPER_COST = 1;
+const SNEAK_COST = 0.2;
 export const HANDOFF_TIME = 0.45;
 const CARRIER_SPEED = 7.4;
 
 /** The carrier's route, extended upfield so a long gain has somewhere to go. */
 export function runPath(play: Play, yardsToGoal: number): Vec[] {
   const id = play.carrier!;
-  const path = [FORMATION[id], ...(play.routes[id] ?? [])].map((v) => clampToField(v, yardsToGoal));
+  const path = [play.formation.spots[id], ...(play.routes[id] ?? [])].map((v) => clampToField(v, yardsToGoal));
   const last = path[path.length - 1];
   path.push({ x: last.x, y: Math.max(last.y, yardsToGoal + END_ZONE - 2) });
   return path;
@@ -37,37 +44,42 @@ export interface RunMath {
 /** Counts blockers against defenders near the point of attack and turns the margin into yards. */
 export function runMath(play: Play, call: DefenseCall, yardsToGoal: number, rng: Rng): RunMath {
   const poa = pointOfAttack(runPath(play, yardsToGoal));
-  const jobs = COVERAGES[call.coverage].jobs;
+  const { spots } = play.formation;
 
-  const blockers = OFFENSE_IDS.filter((id) => {
-    if (id === play.carrier || id === 'QB') return false;
-    if (id in play.routes) return false; // running a route, not blocking
-    return Math.abs(FORMATION[id].x - poa.x) <= 8;
-  }).length;
+  const keeper = play.carrier === 'QB';
+  const sneak = keeper && underCenter(play.formation) && poa.distance < 4;
+
+  let blockers = 0;
+  for (const id of OFFENSE_IDS) {
+    if (id === play.carrier || id === 'QB') continue;
+    if (id in play.routes) continue; // running a route, not blocking
+    if (Math.abs(spots[id].x - poa.x) > BLOCK_REACH) continue;
+    if (sneak && spots[id].y < -3) continue; // the backs are behind this one
+    blockers += isSkill(id) && positionOf(play.formation, id) === 'WR' ? RECEIVER_BLOCK : 1;
+  }
 
   let box = 0;
   for (const id of DEFENSE_IDS) {
     const at = call.look[id];
     if (at.y > BOX_DEPTH || Math.abs(at.x - poa.x) > 10) continue;
-    const linebacker = id.endsWith('LB');
-    const job = jobs[id].type;
-    box += linebacker ? (job === 'rush' ? 1.1 : job === 'zone' ? 0.8 : 1) : 1;
+    const job = call.jobs[id].type;
+    box += isLinebacker(call, id) ? (job === 'rush' ? 1.1 : job === 'zone' ? 0.8 : 1) : 1;
   }
 
   const slow = Math.max(0, poa.distance - 7.5);
   const blitz = call.coverage === 'manBlitz';
   const keyed = call.focus === 'run';
-  const mean = BASE_GAIN + YARDS_PER_EXTRA_BLOCKER * (blockers - box) - slow * 0.32;
-  let yards = mean + bell(rng) * (blitz ? 3 : 2);
+  const mean = BASE_GAIN + YARDS_PER_EXTRA_BLOCKER * (blockers - box) - slow * 0.32 - (sneak ? SNEAK_COST : keeper ? KEEPER_COST : 0);
+  let yards = mean + bell(rng) * (sneak ? 1 : blitz ? 3 : 2);
 
   // Once a run gets past a blitz there is nobody left behind it.
   const breakChance = keyed ? 0.02 : blitz ? 0.09 : 0.05;
-  const breakaway = yards > 2 && rng() < breakChance;
+  const breakaway = yards > 2 && !sneak && rng() < breakChance;
   if (breakaway) yards += between(rng, 10, 45);
 
   return {
     yards: Math.max(-4, Math.min(Math.round(yards), yardsToGoal)),
-    facts: { blockers, box: Math.round(box), breakaway, slowDeveloping: slow > 5 },
+    facts: { blockers: Math.round(blockers), box: Math.round(box), breakaway, slowDeveloping: slow > 5 },
   };
 }
 
@@ -90,6 +102,7 @@ export function resolveRun(play: Play, call: DefenseCall, yardsToGoal: number, r
   const end = pointAlong(path, stop);
 
   return {
+    formation: play.formation,
     outcome: 'run',
     yards: math.yards,
     touchdown,
@@ -104,12 +117,13 @@ function choreograph(
   play: Play, call: DefenseCall, yardsToGoal: number, path: Vec[], stop: number, end: Vec, touchdown: boolean,
 ): Pick<PlayResult, 'tracks' | 'ball'> {
   const carrier = play.carrier!;
+  const { spots } = play.formation;
   const duration = Math.max(1.4, HANDOFF_TIME + stop / CARRIER_SPEED);
   const frames = Math.ceil(duration / FRAME_DT);
 
   const tracks = {} as Record<PlayerId, Vec[]>;
   const now = {} as Record<PlayerId, Vec>;
-  for (const id of OFFENSE_IDS) now[id] = { ...FORMATION[id] };
+  for (const id of OFFENSE_IDS) now[id] = { ...spots[id] };
   for (const id of DEFENSE_IDS) now[id] = { ...call.look[id] };
   for (const id of [...OFFENSE_IDS, ...DEFENSE_IDS]) tracks[id] = [{ ...now[id] }];
 
@@ -117,7 +131,7 @@ function choreograph(
   const blockedBy = new Map<DefenseId, OffenseId>();
   for (const id of OFFENSE_IDS) {
     if (id === carrier || id === 'QB' || id in play.routes) continue;
-    const reach = id === 'X' || id === 'Z' || id === 'H' ? 12 : 6;
+    const reach = isInside(play.formation, id) ? 6 : 12;
     const mark = DEFENSE_IDS
       .filter((d) => !blockedBy.has(d) && dist(now[d], now[id]) < reach)
       .sort((a, b) => dist(now[a], now[id]) - dist(now[b], now[id]))[0];
@@ -134,9 +148,9 @@ function choreograph(
 
     now[carrier] = pointAlong(path, stop * t ** 1.12);
     for (const id of Object.keys(play.routes) as SkillId[]) {
-      if (id !== carrier) now[id] = pointAlong([FORMATION[id], ...play.routes[id]!], Math.max(0, seconds - 0.1) * 7.5);
+      if (id !== carrier) now[id] = pointAlong([spots[id], ...play.routes[id]!], Math.max(0, seconds - 0.1) * 7.5);
     }
-    if (carrier !== 'QB') now.QB = mix(FORMATION.QB, { x: FORMATION.QB.x + 1.5, y: -6.5 }, Math.min(1, t * 1.5));
+    if (carrier !== 'QB') now.QB = mix(spots.QB, { x: spots.QB.x + 1.5, y: underCenter(play.formation) ? -4.6 : -6.5 }, Math.min(1, t * 1.5));
 
     for (const id of DEFENSE_IDS) {
       if (id === tackler) continue;

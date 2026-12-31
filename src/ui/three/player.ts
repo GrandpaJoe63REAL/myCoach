@@ -62,7 +62,7 @@ export function textTexture(text: string, color: string, size = 128, background?
   g.fillStyle = color;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.font = `700 ${size * (background ? 0.52 : 0.86)}px 'Barlow Condensed', 'Arial Narrow', sans-serif`;
+  g.font = `700 ${size * (background ? (text.length > 2 ? 0.42 : 0.52) : 0.86)}px 'Barlow Condensed', 'Arial Narrow', sans-serif`;
   g.fillText(text, size / 2, size * 0.54);
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
@@ -86,8 +86,9 @@ export class PlayerModel {
   private numbers: Mesh[] = [];
   private inks: Record<Team, MeshLambertMaterial>;
   private tag?: Sprite;
+  private tagText = '';
 
-  constructor(id: PlayerId, private kits: Record<Team, Kit>, tag?: string) {
+  constructor(id: PlayerId, private kits: Record<Team, Kit>) {
     const kit = kits.you;
     const add = (parent: Group, shape: keyof typeof shapes, material: Material, list?: Mesh[]) => {
       const mesh = new Mesh(shapes[shape], material);
@@ -143,14 +144,22 @@ export class PlayerModel {
 
     const big = isLineman(id) || /^D[ET]/.test(id);
     this.body.scale.set(big ? 1.32 : 1.12, big ? 1.12 : 1.1, big ? 1.32 : 1.12);
+  }
 
-    if (tag) {
-      this.tag = new Sprite(new SpriteMaterial({ map: textTexture(tag, '#f1f2ea', 128, '#161c1bd9'), depthTest: false, transparent: true, sizeAttenuation: false }));
+  /** The letters floating over a receiver. They change with the personnel package. */
+  setTag(text: string) {
+    if (text === this.tagText) return;
+    this.tagText = text;
+    if (!this.tag) {
+      this.tag = new Sprite(new SpriteMaterial({ depthTest: false, transparent: true, sizeAttenuation: false }));
       this.tag.scale.setScalar(0.044);
       this.tag.position.y = 2.9;
       this.tag.renderOrder = 10;
       this.root.add(this.tag);
     }
+    this.tag.material.map?.dispose();
+    this.tag.material.map = textTexture(text, '#f1f2ea', 128, '#161c1bd9');
+    this.tag.material.needsUpdate = true;
   }
 
   dress(team: Team) {

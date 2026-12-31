@@ -1,7 +1,7 @@
-import { END_ZONE } from './constants';
+import { makeCall } from './alignment';
 import { COVERAGE_IDS, COVERAGES } from './defense';
 import { pickWeighted, type Rng } from './rng';
-import type { CallRecord, CoverageId, DefenseCall, DefenseId, PlayKind, Vec } from './types';
+import type { CallRecord, CoverageId, DefenseCall, PlayKind } from './types';
 
 export interface Situation {
   down: number;
@@ -91,12 +91,6 @@ export function callDefense(s: Situation, history: CallRecord[], rng: Rng): Defe
   const coverage = pickWeighted(rng, coverageWeights(s, history));
   const focus = findFocus(history);
   const disguised = coverage !== 'prevent' && rng() < DISGUISE_RATE;
-  const shown = COVERAGES[disguised ? pickDisguise(coverage, rng) : coverage];
-
-  const look = {} as Record<DefenseId, Vec>;
-  for (const [id, spot] of Object.entries(shown.align) as [DefenseId, Vec][]) {
-    look[id] = { x: spot.x, y: Math.min(spot.y, s.yardsToGoal + END_ZONE - 2) };
-  }
-  if (focus === 'run' && coverage !== 'prevent') look.SS = { x: shown.align.SS.x < 26 ? 19 : 36, y: Math.min(5.6, look.SS.y) };
-  return { coverage, focus, disguised, look, lookShell: shown.shell };
+  // It lines up against the base formation until you show it another one.
+  return makeCall(coverage, s.yardsToGoal, { focus, shown: disguised ? pickDisguise(coverage, rng) : coverage });
 }

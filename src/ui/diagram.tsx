@@ -1,6 +1,6 @@
-import { COVERAGES, DEFENSE_IDS } from '../game/defense';
-import { FORMATION, OFFENSE_IDS, SKILL_IDS } from '../game/playbook';
-import type { CoverageId, DefenseId, Play, Vec } from '../game/types';
+import { DEFENSE_IDS } from '../game/defense';
+import { OFFENSE_IDS, SKILL_IDS } from '../game/formations';
+import type { DefenseCall, Formation, Play, Vec } from '../game/types';
 
 /** Drawing helpers shared by the field and the cards. Units are tenths of a yard, with y pointing up. */
 export const U = 10;
@@ -21,21 +21,22 @@ export function Arrowheads() {
 /** Routes as arrows, blocks as short bars, and the handoff as a dashed line. */
 export function PlayLines({ play, faded }: { play: Play; faded?: boolean }) {
   const carrier = play.carrier;
+  const { spots } = play.formation;
   return (
     <g className={faded ? 'lines faded' : 'lines'}>
       {OFFENSE_IDS.filter((id) => id !== 'QB' && id !== carrier && !(id in play.routes)).map((id) => {
-        const { x, y } = FORMATION[id];
+        const { x, y } = spots[id];
         const top = y + (play.carrier ? 2.1 : 1.5);
         return <path key={id} className="block" d={`${pathD([{ x, y }, { x, y: top }])}${pathD([{ x: x - 0.7, y: top }, { x: x + 0.7, y: top }])}`} />;
       })}
       {carrier && carrier !== 'QB' && (
-        <path className="handoff" d={pathD([FORMATION.QB, play.routes[carrier]?.[0] ?? FORMATION[carrier]])} />
+        <path className="handoff" d={pathD([spots.QB, play.routes[carrier]?.[0] ?? spots[carrier]])} />
       )}
       {SKILL_IDS.filter((id) => play.routes[id]?.length).map((id) => (
         <path
           key={id}
           className={id === carrier ? 'carry' : id === 'QB' ? 'rollout' : 'route'}
-          d={pathD([FORMATION[id], ...play.routes[id]!])}
+          d={pathD([spots[id], ...play.routes[id]!])}
           markerEnd={`url(#tip-${id === carrier ? 'carry' : 'route'})`}
         />
       ))}
@@ -44,8 +45,8 @@ export function PlayLines({ play, faded }: { play: Play; faded?: boolean }) {
 }
 
 /** Zones as ovals, man coverage as lines to the receiver, rushers as arrows. */
-export function CoverageLines({ coverage, look, maxY = 40 }: { coverage: CoverageId; look: Record<DefenseId, Vec>; maxY?: number }) {
-  const { jobs } = COVERAGES[coverage];
+export function CoverageLines({ call, against, maxY = 40 }: { call: DefenseCall; against: Formation; maxY?: number }) {
+  const { jobs, look } = call;
   return (
     <g className="lines">
       {DEFENSE_IDS.map((id) => {
@@ -54,7 +55,7 @@ export function CoverageLines({ coverage, look, maxY = 40 }: { coverage: Coverag
         if (job.type === 'rush') {
           return <path key={id} className="rush" d={pathD([from, { x: from.x + (26.7 - from.x) * 0.3, y: -2.6 }])} markerEnd="url(#tip-man)" />;
         }
-        if (job.type === 'man') return <path key={id} className="man" d={pathD([from, FORMATION[job.on]])} />;
+        if (job.type === 'man') return <path key={id} className="man" d={pathD([from, against.spots[job.on]])} />;
         const width = Math.min(job.x1 - job.x0, job.deep ? 18 : 11);
         return (
           <ellipse

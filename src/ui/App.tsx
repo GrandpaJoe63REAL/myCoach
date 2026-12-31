@@ -6,12 +6,13 @@ import {
   simulateDrive, snapDefense, snapOffense, takeOverDefense, yardsToGoal, yourDefense, type GameState,
 } from '../game/gameState';
 import { fieldGoalDistance } from '../game/offenseAI';
-import { FORMATION } from '../game/playbook';
-import type { CoverageId, Play, PlayerId, Shell, Vec } from '../game/types';
+import { BASE_FORMATION } from '../game/formations';
+import { lineUp } from '../game/alignment';
+import type { CoverageId, DefenseCall, Formation, Play, PlayerId, Shell, Vec } from '../game/types';
 import { Banner } from './Banner';
 import { CoverageBook, Playbook } from './Cards';
 import { CoverageLines, PlayLines } from './diagram';
-import { DrawControls } from './DrawControls';
+import { DrawControls, type DrawTool } from './DrawControls';
 import { Field3D } from './Field3D';
 import { FieldView } from './FieldView';
 import { Hud } from './Hud';
@@ -27,11 +28,18 @@ const LOOK_TEXT: Record<Shell, string> = {
   prevent: 'Everyone is backed up. It looks like Prevent.',
 };
 
+function readLook({ look, lookShell }: DefenseCall): string {
+  if (lookShell === 'two-high' && look.SS.y < 9) return 'A safety came down to match your extra blockers, so it is harder to tell what is coming.';
+  return `${LOOK_TEXT[lookShell]} It could also be a disguise.`;
+}
+
 export function App() {
   const [game, setGame] = useState<GameState>(() => newGame(rng));
   const [play, setPlay] = useState<Play | null>(null);
   const [coverage, setCoverage] = useState<CoverageId | null>(null);
   const [mode, setMode] = useState<'playbook' | 'draw'>('playbook');
+  const [formation, setFormation] = useState<Formation>(BASE_FORMATION);
+  const [tool, setTool] = useState<DrawTool>('routes');
   const [drawing, setDrawing] = useState<Drawing>(EMPTY_DRAWING);
   const [run, setRun] = useState(0);
   const [speed, setSpeed] = useState<Speed>('live');
@@ -71,12 +79,16 @@ export function App() {
 
   // What is standing on the field right now.
   let players: Partial<Record<PlayerId, Vec>>;
-  let ball: Vec = FORMATION.QB;
+  // The AI shows its formation before you pick a coverage, just as you show yours.
+  const lined = showing?.play?.formation
+    ?? (!yourBall ? (game.offense?.type === 'play' ? game.offense.play.formation : BASE_FORMATION) : drawMode ? drawing.formation : formation);
+  const defense = showing?.call
+    ?? (!calling ? null : yourBall ? game.defense && lineUp(game.defense, lined, yardsToGoal(game)) : coverage && !aiKick ? yourDefense(coverage, yardsToGoal(game), lined) : null);
+  let ball: Vec = lined.spots.QB;
   if (showing?.result) {
     ({ players, ball } = sampleFrame(showing.result, frame));
   } else {
-    const look = game.defense?.look ?? (coverage && !yourBall ? yourDefense(coverage, yardsToGoal(game)).look : null);
-    players = phase === 'final' ? {} : { ...FORMATION, ...(calling && look ? look : {}) };
+    players = phase === 'final' ? {} : { ...lined.spots, ...defense?.look };
   }
 
   const snapBall = () => {
@@ -95,13 +107,13 @@ export function App() {
             label={`The play in 3D from behind the quarterback. ${downText(spot)}, ball on ${describeSpot(spot)}.`}
           />
           {!in3d && <FieldView
-            spot={spot} players={players} ball={ball}
+            spot={spot} players={players} ball={ball} formation={lined} defense={defense} tool={tool}
             drawing={calling && drawMode ? drawing : undefined} onDraw={setDrawing}
             label={`Football field. ${downText(spot)}, ball on ${describeSpot(spot)}.`}
           >
             {showing?.play && <PlayLines play={showing.play} faded />}
             {calling && yourBall && chosen && <PlayLines play={chosen} />}
-            {calling && !yourBall && !aiKick && coverage && <CoverageLines coverage={coverage} look={yourDefense(coverage, yardsToGoal(game)).look} />}
+            {calling && !yourBall && defense && <CoverageLines call={defense} against={lined} />}
           </FieldView>}
           {renderActions()}
         </div>
@@ -113,8 +125,11 @@ export function App() {
                 <button type="button" aria-pressed={drawMode} onClick={() => setMode('draw')}>Draw play</button>
               </div>
               {drawMode
-                ? <DrawControls drawing={drawing} onClear={() => setDrawing(EMPTY_DRAWING)} />
-                : <Playbook selected={play?.id} onSelect={setPlay} disabled={!calling} />}
+                ? <DrawControls drawing={drawing} onChange={setDrawing} tool={tool} onTool={setTool} disabled={!calling} />
+                : <Playbook
+                    formation={formation} onFormation={(f) => { setFormation(f); setPlay(null); }}
+                    selected={play?.id} onSelect={setPlay} disabled={!calling}
+                  />}
             </>
           ) : (
             <>
@@ -176,8 +191,8 @@ export function App() {
         </Banner>
       );
     }
-    if (yourBall) return <Banner title={downText(game)}>{LOOK_TEXT[game.defense!.lookShell]} It could also be a disguise.</Banner>;
-    return <Banner title={downText(game)}>The AI has already picked its play. Choose a coverage to stop it.</Banner>;
+    if (yourBall) return <Banner title={downText(game)}>{readLook(defense!)}</Banner>;
+    return <Banner title={downText(game)}>The AI lines up in {lined.name}. Choose a coverage to stop it.</Banner>;
   }
 
   function renderActions() {

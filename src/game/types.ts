@@ -16,11 +16,30 @@ export type DefenseId =
   | 'CB1' | 'CB2' | 'FS' | 'SS';
 export type PlayerId = OffenseId | DefenseId;
 
+export type Position = 'QB' | 'RB' | 'FB' | 'TE' | 'WR';
+/** Running backs, then tight ends, as in "12 personnel". */
+export type PackageId = '11' | '12' | '13' | '21' | '22' | '23' | '20' | '10' | '00';
+
+/** Where all eleven line up, and who they are. */
+export interface Formation {
+  id: string;
+  name: string;
+  package: PackageId;
+  about: string;
+  spots: Record<OffenseId, Vec>;
+}
+
 /** The categories the AI tracks when it looks for your tendencies. */
 export type PlayKind = 'run' | 'quick' | 'deep' | 'screen';
 
+/** Plays that attack the same thing. The AI weighs families, then picks a formation. */
+export type Family = 'inside-zone' | 'quick-slants' | 'mesh' | 'pa-seam' | 'screen' | 'deep-post';
+
 export interface Play {
   id: string;
+  formation: Formation;
+  /** Missing on plays you draw. */
+  family?: Family;
   name: string;
   kind: PlayKind;
   tagline: string;
@@ -60,6 +79,12 @@ export interface DefenseCall {
   /** The play type the AI is sitting on, if you have become predictable. */
   focus: PlayKind | null;
   disguised: boolean;
+  /** The coverage it is pretending to be. The same as `coverage` when it is not disguised. */
+  shown: CoverageId;
+  /** What each defender really does, matched to the formation. */
+  jobs: Record<DefenseId, Assignment>;
+  /** Linebackers swapped for extra defensive backs against four or five receivers. */
+  subs: DefenseId[];
   /** Where defenders line up before the snap. This is all the player gets to see. */
   look: Record<DefenseId, Vec>;
   lookShell: Shell;
@@ -87,6 +112,7 @@ export interface PlayFacts {
 }
 
 export interface PlayResult {
+  formation: Formation;
   outcome: OutcomeType;
   yards: number;
   touchdown: boolean;

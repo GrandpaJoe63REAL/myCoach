@@ -5,7 +5,7 @@ import {
 import { FRAME_DT } from '../../game/constants';
 import { clamp, lerp, mix } from '../../game/geometry';
 import type { Spot } from '../../game/gameState';
-import { FORMATION, SKILL_IDS } from '../../game/playbook';
+import { isSkill, labelOf } from '../../game/formations';
 import type { PlayerId, Vec } from '../../game/types';
 import { holderAt, isDefender, looseBallHeight, PLAYER_IDS, sample, trackAt, type Film } from './film';
 import { PlayerModel, makeKits } from './player';
@@ -50,7 +50,7 @@ export class PlayScene {
 
     const kits = makeKits();
     for (const id of PLAYER_IDS) {
-      const model = new PlayerModel(id, kits, id !== 'QB' && (SKILL_IDS as PlayerId[]).includes(id) ? id : undefined);
+      const model = new PlayerModel(id, kits);
       this.players[id] = model;
       this.scene.add(model.root);
     }
@@ -77,7 +77,11 @@ export class PlayScene {
     this.spot = spot;
     this.stadium.setSpot(spot.possession, spot.ballOn, spot.toGo);
     const defense = spot.possession === 'you' ? 'ai' : 'you';
-    for (const id of PLAYER_IDS) this.players[id].dress(isDefender(id) ? defense : spot.possession);
+    const { formation } = film.result;
+    for (const id of PLAYER_IDS) {
+      this.players[id].dress(isDefender(id) ? defense : spot.possession);
+      if (id !== 'QB' && isSkill(id)) this.players[id].setTag(labelOf(formation, id));
+    }
   }
 
   /** Draws one moment. `turn` and `tilt` are how far the viewer has dragged the camera. */
@@ -114,8 +118,9 @@ export class PlayScene {
     if (frame < 0) {
       // The snap: from the center's hands back to the QB.
       const t = clamp(1 + frame / SNAP_FRAMES, 0, 1);
-      const from = { x: FORMATION.C.x, y: FORMATION.C.y + 0.75 };
-      const to = { x: FORMATION.QB.x, y: FORMATION.QB.y + 0.5 };
+      const { C, QB } = result.formation.spots;
+      const from = { x: C.x, y: C.y + 0.75 };
+      const to = { x: QB.x, y: QB.y + 0.5 };
       const at = mix(from, to, t);
       position.set(at.x, lerp(0.15, 1.3, t) + 0.8 * t * (1 - t), -at.y);
       return;

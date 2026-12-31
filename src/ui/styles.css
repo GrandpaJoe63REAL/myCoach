@@ -143,6 +143,18 @@ aside { display: grid; gap: 12px; }
 .dot.you { fill: var(--you); }
 
 .draw { display: grid; gap: 14px; padding: 14px; background: var(--panel); border-radius: 8px; }
+.formation { display: grid; gap: 8px; }
+.formation p, .note { font-size: 15px; color: var(--dim); }
+.pick { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 8px; font-weight: 600; }
+select {
+  width: 100%; min-height: 44px; padding: 0 10px; font: 600 16px/1.1 Barlow, system-ui, sans-serif;
+  color: var(--chalk); background: var(--raised); border: 1px solid var(--line); border-radius: 6px;
+}
+select:focus-visible { outline: 3px solid var(--scrimmage); outline-offset: 2px; }
+select:disabled { opacity: 0.5; }
+.note { color: var(--you); }
+.draw-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.draw-actions button { flex: 1; }
 .how { padding-left: 18px; display: grid; gap: 4px; }
 .draw table { width: 100%; border-collapse: collapse; font-size: 15px; }
 .draw th { text-align: left; font: 600 18px var(--display); width: 36px; color: var(--you); }

@@ -1,7 +1,7 @@
 import { FRAME_DT } from '../../game/constants';
 import { DEFENSE_IDS } from '../../game/defense';
 import { clamp, dist, lerp, mix } from '../../game/geometry';
-import { LINE_IDS, OFFENSE_IDS } from '../../game/playbook';
+import { LINE_IDS, OFFENSE_IDS } from '../../game/formations';
 import { HANDOFF_TIME } from '../../game/runPlay';
 import type { PlayerId, PlayResult, Vec } from '../../game/types';
 
@@ -40,6 +40,7 @@ const HANDOFF_FRAME = Math.round(HANDOFF_TIME / FRAME_DT);
 const STEAL_FRAMES = 4;
 const STRIDE_YARDS = 2.6;
 const TURN_RATE = 9;
+const SHOTGUN_DEPTH = -5;
 
 /** Who has the ball at a frame. Nobody does while it is in the air or on the ground. */
 export function holderAt(result: PlayResult, frame: number): PlayerId | null {
@@ -161,12 +162,16 @@ function makeActor(result: PlayResult, id: PlayerId, last: number): Actor {
 
 /** The camera drifts back a little with the QB's drop, then goes with the ball. */
 function cameraFocus(result: PlayResult, last: number): Vec[] {
-  let at = { x: result.ball[0].x, y: result.ball[0].y };
-  const start = at.y;
+  const snap = result.ball[0].y;
+  // The camera always starts as far back as it does for a shotgun snap, or a deep back would block the view.
+  const start = Math.min(snap, SHOTGUN_DEPTH);
+  let at = { x: result.ball[0].x, y: start };
   const out = [at];
   for (let f = 1; f <= last; f++) {
     const ball = result.ball[f];
-    const goal = { x: ball.x, y: ball.y < start ? lerp(start, ball.y, 0.7) : ball.y };
+    // That head start fades out by the time the ball is a few yards past the line.
+    const y = ball.y - (snap - start) * clamp((4 - ball.y) / (4 - snap), 0, 1);
+    const goal = { x: ball.x, y: y < start ? lerp(start, y, 0.7) : y };
     at = mix(at, goal, 1 - Math.exp(-3.2 * FRAME_DT));
     out.push(at);
   }

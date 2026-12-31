@@ -16,7 +16,9 @@ Then open the address it prints. `npm run build` makes one self-contained file, 
 ## How it is built
 
 - `src/game/` is the game itself: plain TypeScript with no React. All randomness is passed in, so tests can replay a seed.
-  - `playbook.ts`, `customPlay.ts`: the 6 plays, and plays you draw
+  - `formations.ts`: 12 formations, 9 personnel packages, and the rules for building your own
+  - `playbook.ts`, `customPlay.ts`: the plays for each formation, and plays you draw
+  - `alignment.ts`: how each coverage lines up against a formation
   - `defense.ts`, `defenseAI.ts`: the 10 coverages, and how the AI picks and disguises them
   - `offenseAI.ts`: what the AI calls when it has the ball
   - `runPlay.ts`: blockers against the box

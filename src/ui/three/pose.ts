@@ -1,5 +1,6 @@
 import { clamp, lerp } from '../../game/geometry';
-import type { PlayerId } from '../../game/types';
+import { isBack, isInside, isSkill, underCenter } from '../../game/formations';
+import type { Formation, PlayerId } from '../../game/types';
 import { holderAt, isDefender, isLineman, sample, type Film } from './film';
 
 /** Joint angles in radians. For limbs, positive swings forward. `lean` and `fall` tip the body forward. */
@@ -20,6 +21,7 @@ const THREE_POINT: Pose = {
 const READY: Pose = { ...STAND, lean: 0.55, armL: 0.6, armR: 0.6, elbowL: 0.5, elbowR: 0.5, thighL: 0.75, thighR: 0.75, kneeL: 1.05, kneeR: 1.05 };
 const SPLIT: Pose = { ...STAND, lean: 0.4, thighL: 0.65, kneeL: 0.6, thighR: -0.25, kneeR: 0.5, elbowL: 0.7, elbowR: 0.7 };
 const SHOTGUN: Pose = { ...STAND, lean: 0.25, armL: 0.75, armR: 0.75, spreadL: -0.15, spreadR: -0.15, elbowL: 0.7, elbowR: 0.7, thighL: 0.35, thighR: 0.35, kneeL: 0.5, kneeR: 0.5 };
+const UNDER_CENTER: Pose = { ...STAND, lean: 0.6, armL: 0.95, armR: 0.95, spreadL: -0.15, spreadR: -0.15, elbowL: 0.35, elbowR: 0.35, thighL: 0.6, thighR: 0.6, kneeL: 0.85, kneeR: 0.85 };
 const BLOCK: Pose = { ...READY, lean: 0.4, armL: 1.25, armR: 1.25, spreadL: 0, spreadR: 0, elbowL: 0.35, elbowR: 0.35, thighL: 0.6, thighR: 0.2, kneeL: 0.8, kneeR: 0.6 };
 const CHEER: Pose = { ...STAND, lean: -0.08, armL: 2.9, armR: 2.9, spreadL: 0.3, spreadR: 0.3, elbowL: 0.1, elbowR: 0.1 };
 
@@ -31,10 +33,11 @@ export function blendPose(a: Pose, b: Pose, t: number): Pose {
   return out;
 }
 
-function stanceOf(id: PlayerId): Pose {
-  if (isLineman(id) || id === 'TE' || id.startsWith('D')) return THREE_POINT;
-  if (id === 'QB') return SHOTGUN;
-  return isDefender(id) || id === 'RB' ? READY : SPLIT;
+function stanceOf(f: Formation, id: PlayerId): Pose {
+  if (isLineman(id) || id.startsWith('D')) return THREE_POINT;
+  if (id === 'QB') return underCenter(f) ? UNDER_CENTER : SHOTGUN;
+  if (!isSkill(id) || isBack(f, id)) return READY;
+  return isInside(f, id) ? THREE_POINT : SPLIT;
 }
 
 function runPose(speed: number, stride: number): Pose {
@@ -87,7 +90,7 @@ export function poseAt(film: Film, id: PlayerId, frame: number): Pose {
     pose = blendPose(pose, { ...pose, armL: 1.75, armR: 1.75, spreadL: -0.12, spreadR: -0.12, elbowL: 0.4, elbowR: 0.4 }, reach);
   }
 
-  pose = blendPose(stanceOf(id), pose, smooth((frame + 2) / 6));
+  pose = blendPose(stanceOf(result.formation, id), pose, smooth((frame + 2) / 6));
 
   if (film.fallers.includes(id)) {
     const down = smooth((frame - last + 3) / 9);

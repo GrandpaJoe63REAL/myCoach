@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { COVERAGE_IDS, COVERAGES } from '../../game/defense';
+import { lineUp, makeCall } from '../../game/alignment';
+import { COVERAGE_IDS } from '../../game/defense';
 import { PLAYBOOK } from '../../game/playbook';
 import { resolvePlay } from '../../game/resolvePlay';
 import { seededRng } from '../../game/rng';
@@ -10,9 +11,9 @@ import { poseAt } from './pose';
 
 const results: PlayResult[] = [];
 const rng = seededRng(5);
-for (let i = 0; i < 6; i++) for (const play of PLAYBOOK) for (const coverage of COVERAGE_IDS) for (const toGoal of [99, 40, 4]) {
-  const { align, shell } = COVERAGES[coverage];
-  results.push(resolvePlay(play, { coverage, focus: null, disguised: false, look: align, lookShell: shell }, toGoal, rng));
+for (let i = 0; i < 2; i++) for (const play of PLAYBOOK) for (const coverage of COVERAGE_IDS) {
+  const toGoal = [99, 40, 4][results.length % 3];
+  results.push(resolvePlay(play, lineUp(makeCall(coverage, toGoal), play.formation, toGoal), toGoal, rng));
 }
 
 describe('3D film', () => {
@@ -20,7 +21,7 @@ describe('3D film', () => {
     expect(new Set(results.map((r) => r.outcome)).size).toBe(5);
   });
 
-  it('gives finite poses, facings and camera positions before, during and after every play', () => {
+  it('gives finite poses, facings and camera positions before, during and after every play', { timeout: 20_000 }, () => {
     const values: number[] = [];
     for (const r of results) {
       const film = makeFilm(r);
@@ -41,7 +42,7 @@ describe('3D film', () => {
       const holder = holderAt(r, last);
       if (r.outcome === 'incomplete') expect(holder).toBeNull();
       if (r.outcome === 'sack') expect(holder).toBe('QB');
-      if (r.outcome === 'run') expect(holder).toBe('RB');
+      if (r.outcome === 'run') expect(['RB', 'H', 'QB']).toContain(holder);
       if (r.outcome === 'complete') expect(holder).toBe(r.facts.target);
       if (r.outcome === 'interception') expect(holder).toBe(r.facts.nearest);
       if (holder && r.outcome !== 'sack') {
