@@ -8,7 +8,7 @@ import type { DefenseCall, DefenseId, OffenseId, Play, PlayerId, PlayFacts, Play
 const BOX_DEPTH = 5.8;
 const BASE_GAIN = 5.2;
 const YARDS_PER_EXTRA_BLOCKER = 1.7;
-const HANDOFF_TIME = 0.45;
+export const HANDOFF_TIME = 0.45;
 const CARRIER_SPEED = 7.4;
 
 /** The carrier's route, extended upfield so a long gain has somewhere to go. */

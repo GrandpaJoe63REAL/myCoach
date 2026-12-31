@@ -23,6 +23,10 @@ Then open the address it prints. `npm run build` makes one self-contained file, 
   - `passPlay.ts`: routes, coverage, separation, pressure, and running after the catch
   - `explain.ts`: why a play worked or failed
   - `gameState.ts`, `kicking.ts`: downs, score, clock, drives and kicks
-- `src/ui/` is the React interface. The field is SVG.
+- `src/ui/` is the React interface. The board, where you call plays, is SVG.
+- `src/ui/three/` runs the play in 3D from behind the QB, using three.js. Everything is drawn by code, so there are no model or image files.
+  - `film.ts`: adds facing, strides, ball height and the camera path to a play result. It never changes the result.
+  - `pose.ts`: stances, running, throwing, catching, blocking and tackles
+  - `player.ts`, `stadium.ts`, `scene.ts`: the players, the field, and the camera and ball
 
 Positions are in yards. `x` runs across the field, and `y` is yards past the line of scrimmage.
