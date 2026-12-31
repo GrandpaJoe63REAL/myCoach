@@ -12,10 +12,11 @@ import { Banner } from './Banner';
 import { CoverageBook, Playbook } from './Cards';
 import { CoverageLines, PlayLines } from './diagram';
 import { DrawControls } from './DrawControls';
+import { Field3D } from './Field3D';
 import { FieldView } from './FieldView';
 import { Hud } from './Hud';
 import { TendencyPanel } from './TendencyPanel';
-import { sampleFrame, usePlayback, type Speed } from './usePlayback';
+import { sampleFrame, usePlayback, type Speed, type View } from './usePlayback';
 
 const rng = Math.random;
 
@@ -35,10 +36,12 @@ export function App() {
   const [run, setRun] = useState(0);
   const [speed, setSpeed] = useState<Speed>('live');
   const [replaying, setReplaying] = useState(false);
+  const [view, setView] = useState<View>('3d');
+  const [can3d, setCan3d] = useState(true);
 
   const { phase, report } = game;
   const showing = phase === 'live' || phase === 'result' ? report : null;
-  const frame = usePlayback(showing?.result, run, speed, () => {
+  const { frame, skip } = usePlayback(showing?.result, run, speed, can3d ? view : 'board', () => {
     setReplaying(false);
     setGame(finishSnap);
   });
@@ -58,6 +61,8 @@ export function App() {
   const spot = showing?.spot ?? game;
   const yourBall = spot.possession === 'you';
   const calling = phase === 'call';
+  // Plays are called on the flat board, and run in 3D.
+  const in3d = can3d && view === '3d' && !!showing?.result;
   const drawMode = mode === 'draw' && yourBall;
   const custom = useMemo(() => (hasDrawing(drawing) ? buildCustomPlay(drawing) : null), [drawing]);
   const chosen = drawMode ? custom : play;
@@ -85,7 +90,11 @@ export function App() {
       <main>
         <div className="board">
           {renderBanner()}
-          <FieldView
+          <Field3D
+            result={showing?.result} spot={spot} frame={frame} run={run} hidden={!in3d} onUnsupported={() => setCan3d(false)}
+            label={`The play in 3D from behind the quarterback. ${downText(spot)}, ball on ${describeSpot(spot)}.`}
+          />
+          {!in3d && <FieldView
             spot={spot} players={players} ball={ball}
             drawing={calling && drawMode ? drawing : undefined} onDraw={setDrawing}
             label={`Football field. ${downText(spot)}, ball on ${describeSpot(spot)}.`}
@@ -93,7 +102,7 @@ export function App() {
             {showing?.play && <PlayLines play={showing.play} faded />}
             {calling && yourBall && chosen && <PlayLines play={chosen} />}
             {calling && !yourBall && !aiKick && coverage && <CoverageLines coverage={coverage} look={yourDefense(coverage, yardsToGoal(game)).look} />}
-          </FieldView>
+          </FieldView>}
           {renderActions()}
         </div>
         <aside>
@@ -172,6 +181,20 @@ export function App() {
   }
 
   function renderActions() {
+    if (showing?.result) {
+      return (
+        <div className="actions">
+          <p>{in3d ? 'Drag the field to look around.' : can3d ? '' : 'This browser could not start 3D, so plays run on the board.'}</p>
+          {can3d && (
+            <div className="tabs" role="group" aria-label="How to watch the play">
+              <button type="button" aria-pressed={view === '3d'} onClick={() => setView('3d')}>3D</button>
+              <button type="button" aria-pressed={view === 'board'} onClick={() => setView('board')}>Board</button>
+            </div>
+          )}
+          {(phase === 'live' || replaying) && <button type="button" onClick={skip}>Skip</button>}
+        </div>
+      );
+    }
     if (!calling || aiKick) return <div className="actions" />;
     const hint = yourBall
       ? problem && drawMode ? problem : chosen ? `${chosen.name} is ready.` : 'Pick a play to preview it on the field.'

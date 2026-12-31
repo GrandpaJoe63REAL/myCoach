@@ -94,6 +94,8 @@ export interface PlayResult {
   /** After an interception, where the return ends, in yards past the line. */
   returnSpot?: number;
   facts: PlayFacts;
+  /** Frames when a pass leaves the QB's hand and when it arrives. */
+  flight?: { release: number; arrive: number };
   /** One position per player per frame, `FRAME_DT` seconds apart. */
   tracks: Record<PlayerId, Vec[]>;
   ball: Vec[];

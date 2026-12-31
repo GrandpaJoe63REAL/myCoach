@@ -357,15 +357,18 @@ function finishThrow(
 
   const { id: nearest, gap: separation } = nearestDefender(cover, choice.spot, rushers);
   const airYards = dist(release, choice.spot);
+  const flight = { release: choice.frame, arrive: choice.catchFrame };
   Object.assign(facts, {
     target: choice.target, separation, nearest, hurried, throwDepth: choice.spot.y, throwTime: choice.frame * FRAME_DT,
   });
 
   if (rng() > completionChance(separation, airYards, hurried)) {
-    if (rng() < interceptionChance(separation, hurried, call.focus === play.kind)) return finishInterception(film, choice.spot, nearest, yardsToGoal, facts, rng);
+    if (rng() < interceptionChance(separation, hurried, call.focus === play.kind)) {
+      return { ...finishInterception(film, choice.spot, nearest, yardsToGoal, facts, rng), flight };
+    }
     const miss = { x: choice.spot.x + between(rng, -1.5, 1.5), y: choice.spot.y + 1.6 };
     for (let i = 1; i <= 5; i++) film.record(mix(choice.spot, miss, i / 5));
-    return { outcome: 'incomplete', yards: 0, touchdown: false, safety: false, facts, tracks: film.tracks, ball: film.ball };
+    return { outcome: 'incomplete', yards: 0, touchdown: false, safety: false, facts, flight, tracks: film.tracks, ball: film.ball };
   }
 
   const end = runAfterCatch(film, call, choice, yardsToGoal, play.kind === 'screen', facts, rng);
@@ -375,7 +378,7 @@ function finishThrow(
   const safety = ballOn + raw <= 0;
   const yards = safety ? -ballOn : raw;
   facts.yardsAfterCatch = Math.max(0, Math.round(yards - choice.spot.y));
-  return { outcome: 'complete', yards, touchdown, safety, facts, tracks: film.tracks, ball: film.ball };
+  return { outcome: 'complete', yards, touchdown, safety, facts, flight, tracks: film.tracks, ball: film.ball };
 }
 
 /** The nearest defender takes the ball and runs it back a little way. */
