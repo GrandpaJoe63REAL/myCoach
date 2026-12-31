@@ -1,7 +1,8 @@
-import { clearRoutes, hasDrawing, mirror, setFormation, type Drawing } from '../game/customPlay';
+import { clearRoutes, hasDrawing, mirror, setFormation, setPreset, type Drawing } from '../game/customPlay';
 import { changePackage, labelOf, PACKAGE_IDS, packageShort, playerName, ruleProblem, SKILL_IDS } from '../game/formations';
 import type { PackageId, SkillId } from '../game/types';
 import { FormationSelect } from './FormationSelect';
+import { RouteSelect } from './RouteSelect';
 
 export type DrawTool = 'move' | 'routes';
 
@@ -17,15 +18,9 @@ export function DrawControls({ drawing, onChange, tool, onTool, disabled }: Prop
   const { formation, paths, handoffTo } = drawing;
   const label = (id: SkillId) => labelOf(formation, id);
   const problem = ruleProblem(formation);
-  const jobOf = (id: SkillId) => {
-    if (id === 'QB') {
-      if (handoffTo) return `Hands off to ${label(handoffTo)}`;
-      if (!paths.QB) return 'Drops back to pass';
-      return paths.QB[paths.QB.length - 1].y > 0.5 ? 'Keeps it and runs' : 'Rolls out to pass';
-    }
-    if (handoffTo === id) return paths[id] ? 'Runs with the ball' : 'Runs straight ahead';
-    return paths[id] ? 'Runs a route' : 'Blocks';
-  };
+  const quarterbackJob = handoffTo ? `Hands off to ${label(handoffTo)}`
+    : !paths.QB ? 'Drops back to pass'
+    : paths.QB[paths.QB.length - 1].y > 0.5 ? 'Keeps it and runs' : 'Rolls out to pass';
   const receivers = SKILL_IDS.filter((id) => id !== 'QB').map(label);
   return (
     <div className="draw">
@@ -53,7 +48,8 @@ export function DrawControls({ drawing, onChange, tool, onTool, disabled }: Prop
         </>
       ) : (
         <ul className="how">
-          <li><b>Route:</b> drag from {receivers.slice(0, -1).join(', ')} or {receivers.at(-1)}.</li>
+          <li><b>Preset route:</b> pick one from the menu next to a player below.</li>
+          <li><b>Your own route:</b> drag from {receivers.slice(0, -1).join(', ')} or {receivers.at(-1)}.</li>
           <li><b>Handoff:</b> drag from QB onto a teammate, then drag that player's path.</li>
           <li><b>Rollout or keeper:</b> drag from QB into open space.</li>
           <li><b>Straight lines:</b> click a player, then click spots on the field.</li>
@@ -62,7 +58,15 @@ export function DrawControls({ drawing, onChange, tool, onTool, disabled }: Prop
       <table>
         <tbody>
           {SKILL_IDS.map((id) => (
-            <tr key={id}><th scope="row">{label(id)}</th><td>{playerName(formation, id)}</td><td>{jobOf(id)}</td></tr>
+            <tr key={id}>
+              <th scope="row">{label(id)}</th>
+              <td>{playerName(formation, id)}</td>
+              <td>
+                {id === 'QB' ? quarterbackJob : (
+                  <RouteSelect drawing={drawing} id={id} disabled={disabled} onPick={(pick) => onChange(setPreset(drawing, id, pick))} />
+                )}
+              </td>
+            </tr>
           ))}
         </tbody>
       </table>

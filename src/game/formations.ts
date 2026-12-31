@@ -90,15 +90,19 @@ export function labelOf(f: Formation, id: SkillId): string {
   return id === 'TE' ? 'Y' : 'F';
 }
 
+/** Nobody lines up farther out on the same side. */
+export function isWidest(f: Formation, id: SkillId): boolean {
+  const side = Math.sign(f.spots[id].x - BALL_X);
+  return RECEIVER_IDS.every((o) => o === id || (f.spots[o].x - f.spots[id].x) * side < 0);
+}
+
 export function playerName(f: Formation, id: SkillId): string {
   const position = positionOf(f, id);
   if (position === 'QB') return 'quarterback';
   if (position === 'RB') return 'running back';
   if (position === 'FB') return 'fullback';
   if (position === 'TE') return { TE: 'tight end', TE2: 'second tight end', TE3: 'third tight end' }[labelOf(f, id)] ?? 'tight end';
-  const side = Math.sign(f.spots[id].x - BALL_X);
-  const widest = RECEIVER_IDS.every((o) => o === id || (f.spots[o].x - f.spots[id].x) * side < 0);
-  return !widest ? 'slot receiver' : side < 0 ? 'left receiver' : 'right receiver';
+  return !isWidest(f, id) ? 'slot receiver' : f.spots[id].x < BALL_X ? 'left receiver' : 'right receiver';
 }
 
 const LINE_GAP = 3;

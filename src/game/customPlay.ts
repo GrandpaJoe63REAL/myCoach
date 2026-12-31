@@ -1,5 +1,6 @@
 import { clampToField, dist, pathLength, simplify } from './geometry';
 import { BALL_X, BASE_FORMATION, flip, isBack, RECEIVER_IDS } from './formations';
+import { presetPath, type PresetPick } from './routeTree';
 import type { Formation, Play, PlayKind, SkillId, Vec } from './types';
 
 /** What the player has drawn so far. Paths include the starting spot. */
@@ -7,16 +8,37 @@ export interface Drawing {
   formation: Formation;
   paths: Partial<Record<SkillId, Vec[]>>;
   handoffTo: SkillId | null;
+  /** Who is running a route from the menu. Their path is in `paths` too. */
+  presets: Partial<Record<SkillId, PresetPick>>;
 }
 
-export const EMPTY_DRAWING: Drawing = { formation: BASE_FORMATION, paths: {}, handoffTo: null };
+export const EMPTY_DRAWING: Drawing = { formation: BASE_FORMATION, paths: {}, handoffTo: null, presets: {} };
 const HANDOFF_RADIUS = 2.4;
 const MIN_ROUTE = 1.2;
 
-/** Changes where players line up. Routes already drawn move with the players who run them. */
+const without = <T,>(all: Partial<Record<SkillId, T>>, id: SkillId): Partial<Record<SkillId, T>> => {
+  const { [id]: _dropped, ...rest } = all;
+  return rest as Partial<Record<SkillId, T>>;
+};
+
+/** Gives a player a route from the menu, or none, so they block. They no longer take a handoff. */
+export function setPreset(d: Drawing, id: SkillId, pick: PresetPick | null): Drawing {
+  const handoffTo = d.handoffTo === id ? null : d.handoffTo;
+  const path = pick && presetPath(d.formation, id, pick);
+  if (!pick || !path) return { ...d, handoffTo, paths: without(d.paths, id), presets: without(d.presets, id) };
+  return { ...d, handoffTo, paths: { ...d.paths, [id]: path }, presets: { ...d.presets, [id]: pick } };
+}
+
+/** Changes where players line up. Drawn routes move with the players who run them, and presets start over from the new spot. */
 export function setFormation(d: Drawing, formation: Formation): Drawing {
   const paths: Drawing['paths'] = {};
   for (const [id, path] of Object.entries(d.paths) as [SkillId, Vec[]][]) {
+    const pick = d.presets[id];
+    const preset = pick && presetPath(formation, id, pick);
+    if (preset) {
+      paths[id] = preset;
+      continue;
+    }
     const from = d.formation.spots[id];
     const to = formation.spots[id];
     paths[id] = path.map((v, i) => (i === 0 ? { ...to } : clampToField({ x: v.x + to.x - from.x, y: v.y + to.y - from.y }, 100)));
@@ -27,7 +49,8 @@ export function setFormation(d: Drawing, formation: Formation): Drawing {
 /** Turns the whole play around, routes included. */
 export function mirror(d: Drawing): Drawing {
   const paths = Object.fromEntries(Object.entries(d.paths).map(([id, path]) => [id, path.map((v) => ({ x: 2 * BALL_X - v.x, y: v.y }))]));
-  return { ...d, formation: flip(d.formation), paths };
+  const presets = Object.fromEntries(Object.entries(d.presets).map(([id, pick]) => [id, pick.side ? { ...pick, side: pick.side === 'left' ? 'right' : 'left' } : pick]));
+  return { ...d, formation: flip(d.formation), paths, presets };
 }
 
 export const clearRoutes = (d: Drawing): Drawing => ({ ...EMPTY_DRAWING, formation: d.formation });
@@ -40,14 +63,16 @@ export function addStroke(drawing: Drawing, id: SkillId, raw: Vec[], yardsToGoal
   if (id === 'QB') {
     const mate = teammateAt(drawing.formation, points[points.length - 1]);
     if (mate) {
-      const { QB: _dropped, ...paths } = drawing.paths;
-      return { ...drawing, paths, handoffTo: mate };
+      // A preset is a pass route, so whoever takes the ball drops it. A drawn path becomes where they run.
+      const paths = without(drawing.presets[mate] ? without(drawing.paths, mate) : drawing.paths, 'QB');
+      return { ...drawing, paths, handoffTo: mate, presets: without(drawing.presets, mate) };
     }
   }
   if (pathLength(points) < MIN_ROUTE) return drawing;
   return {
     ...drawing,
     paths: { ...drawing.paths, [id]: points },
+    presets: without(drawing.presets, id),
     handoffTo: id === 'QB' ? null : drawing.handoffTo,
   };
 }
@@ -63,10 +88,10 @@ export const hasDrawing = (d: Drawing) => d.handoffTo !== null || Object.keys(d.
 const isKeeper = (path?: Vec[]) => !!path && path[path.length - 1].y > 0.5;
 
 export function drawingProblem(d: Drawing): string | null {
-  if (!hasDrawing(d)) return 'Draw at least one route or a handoff first.';
+  if (!hasDrawing(d)) return 'Give someone a route or draw a handoff first.';
   const receivers = Object.keys(d.paths).filter((id) => id !== 'QB');
   if (!d.handoffTo && !isKeeper(d.paths.QB) && receivers.length === 0) {
-    return 'The QB needs someone to throw to. Draw a route for a receiver.';
+    return 'The QB needs someone to throw to. Give a receiver a route.';
   }
   return null;
 }
