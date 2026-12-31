@@ -1,9 +1,8 @@
-import { COVERAGES, DEFENSE_NAME } from './defense';
-import type { DefenseCall, Play, PlayKind, PlayResult, SkillId } from './types';
+import { defenderName } from './alignment';
+import { COVERAGES } from './defense';
+import { playerName } from './formations';
+import type { DefenseCall, Play, PlayKind, PlayResult } from './types';
 
-export const SKILL_NAME: Record<SkillId, string> = {
-  QB: 'quarterback', RB: 'running back', X: 'left receiver', H: 'slot receiver', Z: 'right receiver', TE: 'tight end',
-};
 export const KIND_NAME: Record<PlayKind, string> = {
   run: 'runs', quick: 'quick passes', deep: 'deep shots', screen: 'screens',
 };
@@ -59,9 +58,9 @@ function explainRun(play: Play, call: DefenseCall, r: PlayResult): string {
 function explainPass(play: Play, call: DefenseCall, r: PlayResult): string {
   const cov = shortName(call);
   const f = r.facts;
-  const who = f.target ? SKILL_NAME[f.target] : 'receiver';
+  const who = f.target ? playerName(play.formation, f.target) : 'receiver';
   const gap = (f.separation ?? 0).toFixed(1);
-  const defender = f.nearest ? DEFENSE_NAME[f.nearest] : 'the coverage';
+  const defender = f.nearest ? defenderName(call, f.nearest) : 'the coverage';
   const rushMath = `${f.rushers} rushers against ${f.protectors} blockers`;
 
   if (r.outcome === 'sack') {

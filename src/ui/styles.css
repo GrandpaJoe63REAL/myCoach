@@ -68,6 +68,11 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 16px; al
 /* Field */
 .field { display: block; width: 100%; background: #1b2b24; user-select: none; }
 .field.drawing { touch-action: none; cursor: crosshair; }
+/* The 3D view takes the same space as the board, so nothing jumps at the snap. */
+.stage { aspect-ratio: 533 / 360; cursor: grab; touch-action: pan-y; overflow: hidden; }
+.stage:active { cursor: grabbing; }
+.stage[hidden] { display: none; }
+.stage canvas { display: block; width: 100%; height: 100%; }
 .grass { fill: var(--board); }
 .band { fill: var(--board-band); }
 .endzone { fill: #4d4426; }
@@ -115,6 +120,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 16px; al
 
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 68px; padding: 12px 16px; background: var(--panel); border-radius: 0 0 8px 8px; }
 .actions p { flex: 1 1 180px; }
+.actions .tabs { padding: 0; }
 .snap { font-size: 18px; padding: 0 28px; }
 
 /* Side panel */
@@ -137,6 +143,18 @@ aside { display: grid; gap: 12px; }
 .dot.you { fill: var(--you); }
 
 .draw { display: grid; gap: 14px; padding: 14px; background: var(--panel); border-radius: 8px; }
+.formation { display: grid; gap: 8px; }
+.formation p, .note { font-size: 15px; color: var(--dim); }
+.pick { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 8px; font-weight: 600; }
+select {
+  width: 100%; min-height: 44px; padding: 0 10px; font: 600 16px/1.1 Barlow, system-ui, sans-serif;
+  color: var(--chalk); background: var(--raised); border: 1px solid var(--line); border-radius: 6px;
+}
+select:focus-visible { outline: 3px solid var(--scrimmage); outline-offset: 2px; }
+select:disabled { opacity: 0.5; }
+.note { color: var(--you); }
+.draw-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.draw-actions button { flex: 1; }
 .how { padding-left: 18px; display: grid; gap: 4px; }
 .draw table { width: 100%; border-collapse: collapse; font-size: 15px; }
 .draw th { text-align: left; font: 600 18px var(--display); width: 36px; color: var(--you); }
