@@ -1,12 +1,14 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { FIELD_WIDTH } from '../game/constants';
-import { addStroke, type Drawing } from '../game/customPlay';
-import { DEFENSE_IDS, DEFENSE_LABEL } from '../game/defense';
+import { addStroke, setFormation, type Drawing } from '../game/customPlay';
+import { defenderLabel } from '../game/alignment';
+import { DEFENSE_IDS } from '../game/defense';
 import { clamp, dist } from '../game/geometry';
 import { other, yardsToGoal, type Spot, type Team } from '../game/gameState';
-import { FORMATION, OFFENSE_IDS, SKILL_IDS } from '../game/playbook';
-import type { PlayerId, SkillId, Vec } from '../game/types';
+import { isSkill, labelOf, movePlayer, OFFENSE_IDS, SKILL_IDS } from '../game/formations';
+import type { DefenseCall, Formation, OffenseId, PlayerId, SkillId, Vec } from '../game/types';
 import { Arrowheads, pathD, U } from './diagram';
+import type { DrawTool } from './DrawControls';
 
 const BEHIND = 10;
 const AHEAD = 26;
@@ -17,16 +19,22 @@ interface Props {
   spot: Spot;
   players: Partial<Record<PlayerId, Vec>>;
   ball: Vec;
+  /** Decides what is written on each player. */
+  formation: Formation;
+  defense: DefenseCall | null;
   drawing?: Drawing;
+  tool?: DrawTool;
   onDraw?: (d: Drawing) => void;
   children?: ReactNode;
   label: string;
 }
 
-export function FieldView({ spot, players, ball, drawing, onDraw, children, label }: Props) {
+export function FieldView({ spot, players, ball, formation, defense, drawing, tool = 'routes', onDraw, children, label }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const [stroke, setStroke] = useState<{ id: SkillId; points: Vec[] } | null>(null);
   const [selected, setSelected] = useState<SkillId | null>(null);
+  const [moving, setMoving] = useState<OffenseId | null>(null);
+  const { spots } = formation;
   const toGoal = yardsToGoal(spot);
 
   // The camera moves up with the ball on long plays.
@@ -42,29 +50,42 @@ export function FieldView({ spot, players, ball, drawing, onDraw, children, labe
   const down = (e: PointerEvent) => {
     if (!drawing || !onDraw) return;
     const at = locate(e);
-    const [id] = [...SKILL_IDS].sort((a, b) => dist(FORMATION[a], at) - dist(FORMATION[b], at));
-    if (dist(FORMATION[id], at) <= GRAB_RADIUS) {
+    if (tool === 'move') {
+      const [id] = OFFENSE_IDS.filter((o) => o !== 'C').sort((a, b) => dist(spots[a], at) - dist(spots[b], at));
+      if (dist(spots[id], at) > GRAB_RADIUS) return;
       svg.current!.setPointerCapture(e.pointerId);
-      setStroke({ id, points: [{ ...FORMATION[id] }] });
+      setMoving(id);
+      return;
+    }
+    const [id] = [...SKILL_IDS].sort((a, b) => dist(spots[a], at) - dist(spots[b], at));
+    if (dist(spots[id], at) <= GRAB_RADIUS) {
+      svg.current!.setPointerCapture(e.pointerId);
+      setStroke({ id, points: [{ ...spots[id] }] });
     } else if (selected) {
       // Click-to-place: add a straight segment to the selected player's route.
-      const path = drawing.paths[selected] ?? [{ ...FORMATION[selected] }];
+      const path = drawing.paths[selected] ?? [{ ...spots[selected] }];
       onDraw(addStroke(drawing, selected, [...path, at], toGoal));
     }
   };
   const move = (e: PointerEvent) => {
+    if (moving && drawing && onDraw) {
+      const next = movePlayer(drawing.formation, moving, locate(e));
+      if (next !== drawing.formation) onDraw(setFormation(drawing, next));
+      return;
+    }
     if (!stroke) return;
     const at = locate(e);
     if (dist(at, stroke.points[stroke.points.length - 1]) > 0.35) setStroke({ ...stroke, points: [...stroke.points, at] });
   };
   const up = () => {
+    setMoving(null);
     if (!stroke || !drawing || !onDraw) return;
     const end = stroke.points[stroke.points.length - 1];
     if (stroke.points.length > 2 && dist(end, stroke.points[0]) > 1) {
       onDraw(addStroke(drawing, stroke.id, stroke.points, toGoal));
       setSelected(stroke.id);
     } else if (selected === 'QB' && stroke.id !== 'QB') {
-      onDraw(addStroke(drawing, 'QB', [FORMATION.QB, FORMATION[stroke.id]], toGoal));
+      onDraw(addStroke(drawing, 'QB', [spots.QB, spots[stroke.id]], toGoal));
       setSelected(stroke.id);
     } else {
       setSelected(selected === stroke.id ? null : stroke.id);
@@ -72,12 +93,12 @@ export function FieldView({ spot, players, ball, drawing, onDraw, children, labe
     setStroke(null);
   };
 
-  const active = drawing ? stroke?.id ?? selected : null;
+  const active = drawing ? (tool === 'move' ? moving : stroke?.id ?? selected) : null;
   return (
     <svg
       ref={svg} className={drawing ? 'field drawing' : 'field'} role="img" aria-label={label}
       viewBox={`0 ${-top * U} ${FIELD_WIDTH * U} ${(AHEAD + BEHIND) * U}`}
-      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setStroke(null)}
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { setStroke(null); setMoving(null); }}
     >
       <Arrowheads />
       <Markings spot={spot} from={-BEHIND - 1} to={top + 1} />
@@ -86,24 +107,22 @@ export function FieldView({ spot, players, ball, drawing, onDraw, children, labe
       {DEFENSE_IDS.map((id) => players[id] && (
         <g key={id} className={`token defense ${other(spot.possession)}`} transform={`translate(${players[id]!.x * U} ${-players[id]!.y * U})`}>
           <rect x="-8" y="-8" width="16" height="16" rx="3" />
-          <text y="3.6">{DEFENSE_LABEL[id]}</text>
+          <text y="3.6">{defenderLabel(defense, id)}</text>
         </g>
       ))}
       {OFFENSE_IDS.map((id) => players[id] && (
         <g
-          key={id} className={`token offense ${spot.possession}${active === id ? ' active' : ''}${drawing && id in SKILL ? ' can-draw' : ''}`}
+          key={id} className={`token offense ${spot.possession}${active === id ? ' active' : ''}${drawing && (tool === 'move' ? id !== 'C' : isSkill(id)) ? ' can-draw' : ''}`}
           transform={`translate(${players[id]!.x * U} ${-players[id]!.y * U})`}
         >
-          <circle r={id in SKILL ? 9 : 7.6} />
-          <text y="3.6">{id in SKILL ? id : ''}</text>
+          <circle r={isSkill(id) ? 9 : 7.6} />
+          {isSkill(id) && <text y="3.6">{labelOf(formation, id)}</text>}
         </g>
       ))}
       <ellipse className="ball" cx={ball.x * U + (ball.y < -3 ? 7 : 5)} cy={-ball.y * U - 5} rx="3" ry="4.6" />
     </svg>
   );
 }
-
-const SKILL = Object.fromEntries(SKILL_IDS.map((id) => [id, true]));
 
 /** Yard lines, numbers, end zones, the line of scrimmage and the first-down line. */
 function Markings({ spot, from, to }: { spot: Spot; from: number; to: number }) {
