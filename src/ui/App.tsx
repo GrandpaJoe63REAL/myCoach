@@ -8,6 +8,7 @@ import {
 import { fieldGoalDistance } from '../game/offenseAI';
 import { BASE_FORMATION } from '../game/formations';
 import { lineUp } from '../game/alignment';
+import { FRONT_NAME, planFor, SCHEME_NAME } from '../game/line';
 import type { CoverageId, DefenseCall, Formation, Play, PlayerId, Shell, Vec } from '../game/types';
 import { Banner } from './Banner';
 import { CoverageBook, Playbook } from './Cards';
@@ -31,6 +32,13 @@ const LOOK_TEXT: Record<Shell, string> = {
 function readLook({ look, lookShell }: DefenseCall): string {
   if (lookShell === 'two-high' && look.SS.y < 9) return 'A safety came down to match your extra blockers, so it is harder to tell what is coming.';
   return `${LOOK_TEXT[lookShell]} It could also be a disguise.`;
+}
+
+/** Names the blocking, and the front the line sees. */
+function blockingText(play: Play, call: DefenseCall | null): string {
+  if (!call) return '';
+  const { scheme, read } = planFor(play, call);
+  return `Blocking: ${SCHEME_NAME[scheme]} against ${FRONT_NAME[read.front]}.`;
 }
 
 export function App() {
@@ -111,8 +119,8 @@ export function App() {
             drawing={calling && drawMode ? drawing : undefined} onDraw={setDrawing}
             label={`Football field. ${downText(spot)}, ball on ${describeSpot(spot)}.`}
           >
-            {showing?.play && <PlayLines play={showing.play} faded />}
-            {calling && yourBall && chosen && <PlayLines play={chosen} />}
+            {showing?.play && <PlayLines play={showing.play} against={showing.call} faded />}
+            {calling && yourBall && chosen && <PlayLines play={chosen} against={defense} />}
             {calling && !yourBall && defense && <CoverageLines call={defense} against={lined} />}
           </FieldView>}
           {renderActions()}
@@ -212,7 +220,7 @@ export function App() {
     }
     if (!calling || aiKick) return <div className="actions" />;
     const hint = yourBall
-      ? problem && drawMode ? problem : chosen ? `${chosen.name} is ready.` : 'Pick a play to preview it on the field.'
+      ? problem && drawMode ? problem : chosen ? `${chosen.name} is ready. ${blockingText(chosen, defense)}` : 'Pick a play to preview it on the field.'
       : coverage ? `${COVERAGES[coverage].name} is ready.` : 'Pick a coverage to preview it on the field.';
     return (
       <div className="actions">

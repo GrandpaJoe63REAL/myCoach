@@ -1,5 +1,8 @@
 import { DEFENSE_IDS } from '../game/defense';
 import { OFFENSE_IDS, SKILL_IDS } from '../game/formations';
+import { dist, mix } from '../game/geometry';
+import { planFor } from '../game/line';
+import type { BlockPlan } from '../game/line/types';
 import type { DefenseCall, Formation, Play, Vec } from '../game/types';
 
 /** Drawing helpers shared by the field and the cards. Units are tenths of a yard, with y pointing up. */
@@ -18,13 +21,44 @@ export function Arrowheads() {
   );
 }
 
-/** Routes as arrows, blocks as short bars, and the handoff as a dashed line. */
-export function PlayLines({ play, faded }: { play: Play; faded?: boolean }) {
+/** A line that ends in a bar across it, which is how coaches draw a block. */
+function blockD(points: Vec[]): string {
+  const end = points[points.length - 1];
+  const from = points[points.length - 2];
+  const d = dist(from, end) || 1;
+  const across = { x: (-(end.y - from.y) / d) * 0.7, y: ((end.x - from.x) / d) * 0.7 };
+  return pathD(points) + pathD([{ x: end.x - across.x, y: end.y - across.y }, { x: end.x + across.x, y: end.y + across.y }]);
+}
+
+const LONG_BLOCK = 9;
+
+/** One blocker's job against the defense that is showing. A dashed line is the linebacker he climbs to. */
+function BlockLine({ plan, from, look }: { plan: BlockPlan; from: Vec; look: DefenseCall['look'] }) {
+  const target = plan.target && look[plan.target];
+  const path = [from, ...plan.path];
+  const last = path[path.length - 1];
+  if (!target || dist(last, target) > LONG_BLOCK) {
+    if (plan.path.length) return <path className="block" d={blockD(path)} />;
+    return <path className="block" d={blockD([from, { x: from.x, y: from.y + 1.5 }])} />;
+  }
+  const meet = mix(last, target, Math.max(0.3, 1 - 1.05 / dist(last, target)));
+  const climb = plan.climbTo && look[plan.climbTo];
+  return (
+    <>
+      <path className="block" d={blockD([...path, meet])} />
+      {climb && <path className="block climb" d={pathD([meet, mix(meet, climb, Math.max(0.2, 1 - 1.05 / dist(meet, climb)))])} />}
+    </>
+  );
+}
+
+/** Routes as arrows, blocks as bars, and the handoff as a dashed line. With a defense, blocks go to who they are for. */
+export function PlayLines({ play, faded, against }: { play: Play; faded?: boolean; against?: DefenseCall | null }) {
   const carrier = play.carrier;
   const { spots } = play.formation;
   return (
     <g className={faded ? 'lines faded' : 'lines'}>
-      {OFFENSE_IDS.filter((id) => id !== 'QB' && id !== carrier && !(id in play.routes)).map((id) => {
+      {against && planFor(play, against).plans.map((plan) => <BlockLine key={plan.id} plan={plan} from={spots[plan.id]} look={against.look} />)}
+      {!against && OFFENSE_IDS.filter((id) => id !== 'QB' && id !== carrier && !(id in play.routes)).map((id) => {
         const { x, y } = spots[id];
         const top = y + (play.carrier ? 2.1 : 1.5);
         return <path key={id} className="block" d={`${pathD([{ x, y }, { x, y: top }])}${pathD([{ x: x - 0.7, y: top }, { x: x + 0.7, y: top }])}`} />;

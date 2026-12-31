@@ -1,3 +1,5 @@
+import type { Front, SchemeFamily } from './line/types';
+
 /**
  * Coordinates: x runs 0..53.33 yards across the field (left to right).
  * y is yards past the line of scrimmage, so the backfield is negative.
@@ -48,6 +50,8 @@ export interface Play {
   /** Set on runs. 'QB' means a keeper. */
   carrier?: SkillId;
   playAction?: boolean;
+  /** How the line blocks it. Missing means the line works it out from the play. */
+  scheme?: SchemeFamily;
   custom?: boolean;
 }
 
@@ -88,6 +92,8 @@ export interface DefenseCall {
   /** Where defenders line up before the snap. This is all the player gets to see. */
   look: Record<DefenseId, Vec>;
   lookShell: Shell;
+  /** How many defenders are down on the line. */
+  front: Front;
 }
 
 export type OutcomeType = 'run' | 'complete' | 'incomplete' | 'interception' | 'sack';
@@ -98,6 +104,17 @@ export interface PlayFacts {
   box?: number;
   breakaway?: boolean;
   slowDeveloping?: boolean;
+  scheme?: SchemeFamily;
+  front?: Front;
+  /** Who made the tackle or got to the QB, and how he got free. */
+  tackler?: DefenseId;
+  freed?: 'unblocked' | 'beat' | 'reached';
+  /** The blocker he got away from. */
+  beat?: OffenseId;
+  brokenTackles?: number;
+  /** Double teams that sent a blocker up to a linebacker. */
+  climbs?: number;
+  stunt?: boolean;
   target?: SkillId;
   separation?: number;
   nearest?: DefenseId;

@@ -2,6 +2,7 @@ import { END_ZONE } from './constants';
 import { COVERAGES, DEFENSE_IDS, DEFENSE_LABEL, DEFENSE_NAME } from './defense';
 import { BALL_X, BASE_FORMATION, isBack, isInside, lineEdges, positionOf, RECEIVER_IDS } from './formations';
 import { clamp, dist } from './geometry';
+import { Front } from './line/types';
 import type { Assignment, CoverageId, DefenseCall, DefenseId, Formation, SkillId, Vec } from './types';
 
 /*
@@ -161,6 +162,22 @@ function place(coverage: CoverageId, f: Formation, r: Read, jobs: Record<Defense
   return at;
 }
 
+/** Moves the line into a three or five man front. Even fronts are what the coverages already draw. */
+function setFront(at: Record<DefenseId, Vec>, front: Front, middle: number) {
+  if (front === Front.Odd) {
+    // A nose on the center, ends on the tackles, and one end standing up outside.
+    at.DE1 = { x: middle - 4, y: 1 };
+    at.DT1 = { x: middle, y: 0.9 };
+    at.DT2 = { x: middle + 4, y: 1 };
+    at.DE2 = { x: middle + 6.6, y: 1.6 };
+  } else if (front === Front.Bear) {
+    // Both guards and the center are covered.
+    at.DT1 = { x: middle - 2.2, y: 0.9 };
+    at.MLB = { x: middle, y: 1 };
+    at.DT2 = { x: middle + 2.2, y: 0.9 };
+  }
+}
+
 /** Nudges defenders apart when two were sent to the same spot. */
 function spread(at: Record<DefenseId, Vec>) {
   for (let pass = 0; pass < 12; pass++) {
@@ -188,17 +205,21 @@ export function lineUp(call: DefenseCall, f: Formation, yardsToGoal: number): De
     const extra: DefenseId = look.SS.y <= 5.6 && r.bodies > BASE_BODIES ? 'FS' : 'SS';
     look[extra] = { x: look[extra].x < 26 ? 19 : 36, y: Math.min(5.6, look[extra].y) };
   }
+  if (call.front !== Front.Even) {
+    setFront(look, call.front, BALL_X + r.front);
+    spread(look);
+  }
   for (const id of DEFENSE_IDS) look[id].y = Math.min(look[id].y, yardsToGoal + END_ZONE - 2);
   return { ...call, jobs, look, subs };
 }
 
 export function makeCall(
-  coverage: CoverageId, yardsToGoal: number, over: Partial<Pick<DefenseCall, 'shown' | 'focus'>> = {}, f = BASE_FORMATION,
+  coverage: CoverageId, yardsToGoal: number, over: Partial<Pick<DefenseCall, 'shown' | 'focus' | 'front'>> = {}, f = BASE_FORMATION,
 ): DefenseCall {
   const shown = over.shown ?? coverage;
   return lineUp({
     coverage, shown, focus: over.focus ?? null, disguised: shown !== coverage, lookShell: COVERAGES[shown].shell,
-    jobs: COVERAGES[coverage].jobs, look: COVERAGES[shown].align, subs: [],
+    jobs: COVERAGES[coverage].jobs, look: COVERAGES[shown].align, subs: [], front: over.front ?? Front.Even,
   }, f, yardsToGoal);
 }
 

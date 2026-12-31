@@ -3,8 +3,10 @@ import { isLinebacker } from './alignment';
 import { DEFENSE_IDS } from './defense';
 import { clamp, clampToField, dist, lerp, mix, moveToward, pointAlong, turnAngle } from './geometry';
 import {
-  BALL_X, BASE_FORMATION, isBack, isInside, isSkill, LINE_IDS, OFFENSE_IDS, positionOf, RECEIVER_IDS as RECEIVERS, underCenter,
+  BASE_FORMATION, isBack, isSkill, OFFENSE_IDS, positionOf, RECEIVER_IDS as RECEIVERS, underCenter,
 } from './formations';
+import { protect, type PassProtection } from './line/passPro';
+import { rollSnap } from './line/trench';
 import { bell, between, type Rng } from './rng';
 import type { DefenseCall, DefenseId, Formation, OffenseId, Play, PlayerId, PlayFacts, PlayResult, Position, SkillId, Vec } from './types';
 
@@ -21,10 +23,6 @@ const BREAK_SPEED = 0.8;
 /** Speed of a player whose package puts a different position in the slot. */
 const POSITION_SPEED: Record<Position, number> = { QB: 6, RB: 7.8, FB: 7, TE: 7.5, WR: 8.4 };
 const EXTRA_BACK_SPEED = 8.4;
-/** Receivers and extra backs are not much help against a pass rush. */
-const RECEIVER_PROTECTION = 0.4;
-/** Six or more blockers get in each other's way, so more of them stops helping. */
-const MAX_MARGIN = 3;
 
 function speedOf(f: Formation, id: SkillId): number {
   const position = positionOf(f, id);
@@ -86,29 +84,6 @@ export function runRoute(f: Formation, id: SkillId, waypoints: Vec[], yardsToGoa
     at.push(pos);
   }
   return { path, at, readyAt: readyAt < 0 ? seconds : readyAt };
-}
-
-interface Rush {
-  rushers: DefenseId[];
-  protectors: OffenseId[];
-  pressureTime: number;
-}
-
-/** More rushers than blockers means someone comes free, and fast. */
-export function rushMath(play: Play, call: DefenseCall, rng: Rng): Rush {
-  const rushers = DEFENSE_IDS.filter((d) => call.jobs[d].type === 'rush');
-  const protectors: OffenseId[] = [...LINE_IDS];
-  let strength = LINE_IDS.length;
-  for (const id of RECEIVERS) {
-    if (play.routes[id] || !isInside(play.formation, id)) continue;
-    protectors.push(id);
-    strength += positionOf(play.formation, id) === 'WR' ? RECEIVER_PROTECTION : 1;
-  }
-  const margin = Math.min(MAX_MARGIN, strength - rushers.length);
-  const base = margin < 0 ? 2.15 + margin * 0.1 : 2.5 + margin * 0.35;
-  const rollout = play.routes.QB ? 0.3 : 0;
-  const slack = play.kind === 'screen' ? 0.3 : 0;
-  return { rushers, protectors, pressureTime: clamp(base + rollout + slack + bell(rng) * 0.2, 1.4, LAST_THROW) };
 }
 
 /** Moves the coverage defenders one frame. */
@@ -225,8 +200,11 @@ export function resolvePass(play: Play, call: DefenseCall, yardsToGoal: number, 
   const runners: Partial<Record<SkillId, Runner>> = {};
   for (const id of RECEIVERS) if (play.routes[id]) runners[id] = runRoute(play.formation, id, play.routes[id]!, yardsToGoal, horizon);
 
-  const { rushers, protectors, pressureTime } = rushMath(play, call, rng);
   const quarterback = dropBack(play, yardsToGoal, horizon);
+  const luck = rollSnap(call, rng);
+  let rush = protect(play, call, quarterback, luck);
+  const { rushers } = rush;
+  const pressureTime = clamp(rush.pressureTime, 1.4, LAST_THROW);
 
   // 1. Let the coverage play out with no throw, to see who comes open and when.
   const live = { ...call.look };
@@ -257,18 +235,24 @@ export function resolvePass(play: Play, call: DefenseCall, yardsToGoal: number, 
     }
   }
 
-  const facts: PlayFacts = { pressureTime, rushers: rushers.length, protectors: protectors.length };
+  const protectors = rush.protection.plans.length;
+  const facts: PlayFacts = {
+    pressureTime, rushers: rushers.length, protectors, scheme: rush.protection.scheme, front: rush.protection.read.front, stunt: rush.stunt,
+    tackler: rush.by ?? undefined, freed: rush.by ? (rush.beat ? 'beat' : 'unblocked') : undefined, beat: rush.beat ?? undefined,
+  };
 
   // 3. Nobody open in time: a sack, or a throw under pressure.
   const covered = !best || best.separation < 0.9;
-  const sackChance = !best ? 0.65 : covered ? 0.4 : best.frame * FRAME_DT > pressureTime - 0.2 ? 0.25 : rushers.length > protectors.length ? 0.08 : 0.02;
+  const sackChance = !best ? 0.65 : covered ? 0.4 : best.frame * FRAME_DT > pressureTime - 0.2 ? 0.25 : rushers.length > protectors ? 0.08 : 0.02;
   const choice = best ?? fallback;
   if (!choice || rng() < sackChance) {
-    return finishSack(play, call, yardsToGoal, runners, shadow, quarterback, rushers, protectors, pressureTime, facts);
+    return finishSack(play, call, yardsToGoal, runners, shadow, quarterback, rush, pressureTime, facts);
   }
 
   const hurried = !best || choice.frame * FRAME_DT > pressureTime - 0.12;
-  return finishThrow(play, call, yardsToGoal, runners, quarterback, rushers, protectors, choice, hurried, facts, rng);
+  // A QB on the move stops to throw, so the rush chases him to there and no further.
+  if (play.routes.QB) rush = protect(play, call, quarterback.map((at, f) => (f > choice.frame ? quarterback[choice.frame] : at)), luck, rush.protection);
+  return finishThrow(play, call, yardsToGoal, runners, quarterback, rush, choice, hurried, facts, rng);
 }
 
 /** The QB's spot at each frame: a short drop, or the rollout that was drawn. */
@@ -301,53 +285,26 @@ class Film {
   }
 }
 
-/** Moves the pocket. Extra rushers have no blocker and reach the QB at `pressureTime`. */
-function pocketStep(
-  play: Play, film: Film, look: Record<DefenseId, Vec>, rushers: DefenseId[], protectors: OffenseId[], qb: Vec, t: number, pressureTime: number,
-) {
-  const { spots } = play.formation;
-  // On a screen, three linemen let the rush go and get out in front of the back.
-  const releases = play.kind === 'screen';
-  const goesLeft = (play.routes[screenTarget(play)]?.at(-1)?.x ?? 0) < BALL_X;
-  const leads: Partial<Record<OffenseId, Vec>> = goesLeft
-    ? { LT: { x: 9, y: 2.5 }, LG: { x: 13, y: 3.5 }, C: { x: 17, y: 3 } }
-    : { RT: { x: 2 * BALL_X - 9, y: 2.5 }, RG: { x: 2 * BALL_X - 13, y: 3.5 }, C: { x: 2 * BALL_X - 17, y: 3 } };
-  const blockedCount = Math.min(rushers.length, protectors.length);
-  const order = [...rushers].sort((a, b) => look[a].x - look[b].x);
-  const freeIndex = rushers.length > protectors.length ? order.length - 1 : -1;
-  const blocked = order.filter((_, i) => i !== freeIndex).slice(0, blockedCount);
-  const line = [...protectors].sort((a, b) => spots[a].x - spots[b].x);
-  const offset = Math.floor((line.length - blocked.length) / 2);
-
-  for (const id of order) {
-    const reach = blocked.includes(id) ? 0.6 : 0.94;
-    film.now[id] = mix(look[id], qb, clamp(t / pressureTime, 0, 1) ** 1.2 * reach);
-  }
-  line.forEach((id, i) => {
-    const lead = leads[id];
-    if (releases && t > 0.45 && lead) {
-      film.now[id] = moveToward(film.now[id], lead, 6.5 * FRAME_DT);
-      return;
-    }
-    const mark = blocked[i - offset];
-    const spot = mark ? mix(film.now[mark], qb, 0.2) : { x: spots[id].x, y: -2.6 };
-    film.now[id] = moveToward(film.now[id], spot, 4.5 * FRAME_DT);
-  });
+/** Puts the line and the rush where the fight up front has them. */
+function pocketStep(film: Film, rush: PassProtection, frame: number) {
+  Object.assign(film.now, rush.frames[frame].blockers, rush.frames[frame].rushers);
 }
 
 function finishSack(
   play: Play, call: DefenseCall, yardsToGoal: number, runners: Partial<Record<SkillId, Runner>>, shadow: Record<DefenseId, Vec>[],
-  quarterback: Vec[], rushers: DefenseId[], protectors: OffenseId[], pressureTime: number, facts: PlayFacts,
+  quarterback: Vec[], rush: PassProtection, pressureTime: number, facts: PlayFacts,
 ): PlayResult {
   const film = new Film(play.formation, call.look, yardsToGoal);
   const frames = Math.round(pressureTime / FRAME_DT);
-  const killer = rushers[rushers.length - 1];
+  const { rushers } = rush;
+  const spot = quarterback[frames];
+  const killer = rush.by ?? rushers.reduce((a, b) => (dist(rush.frames[frames].rushers[b]!, spot) < dist(rush.frames[frames].rushers[a]!, spot) ? b : a));
   for (let f = 1; f <= frames; f++) {
     const t = f * FRAME_DT;
     film.now.QB = quarterback[f];
     for (const [id, r] of Object.entries(runners) as [SkillId, Runner][]) film.now[id] = r.at[f];
     for (const id of DEFENSE_IDS) if (!rushers.includes(id)) film.now[id] = shadow[f][id];
-    pocketStep(play, film, call.look, rushers, protectors, quarterback[f], t, pressureTime);
+    pocketStep(film, rush, f);
     if (t > pressureTime - 0.6) film.now[killer] = mix(film.now[killer], quarterback[f], clamp((t - pressureTime + 0.6) / 0.6, 0, 1) * 0.85);
     film.record(film.now.QB);
   }
@@ -361,10 +318,11 @@ function finishSack(
 
 function finishThrow(
   play: Play, call: DefenseCall, yardsToGoal: number, runners: Partial<Record<SkillId, Runner>>, quarterback: Vec[],
-  rushers: DefenseId[], protectors: OffenseId[], choice: Throw, hurried: boolean, facts: PlayFacts, rng: Rng,
+  rush: PassProtection, choice: Throw, hurried: boolean, facts: PlayFacts, rng: Rng,
 ): PlayResult {
   const film = new Film(play.formation, call.look, yardsToGoal);
   const release = quarterback[choice.frame];
+  const { rushers } = rush;
   const cover = { ...call.look };
 
   for (let f = 1; f <= choice.catchFrame; f++) {
@@ -386,7 +344,7 @@ function finishThrow(
       }
     }
     for (const id of DEFENSE_IDS) if (!rushers.includes(id)) film.now[id] = cover[id];
-    pocketStep(play, film, call.look, rushers, protectors, film.now.QB, f * FRAME_DT, Math.max(facts.pressureTime!, choice.frame * FRAME_DT));
+    pocketStep(film, rush, f);
     film.record(f <= choice.frame ? film.now.QB : mix(release, choice.spot, (f - choice.frame) / (choice.catchFrame - choice.frame)));
   }
 

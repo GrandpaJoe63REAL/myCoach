@@ -1,6 +1,7 @@
 import { defenderName } from './alignment';
 import { COVERAGES } from './defense';
-import { playerName } from './formations';
+import { isSkill, playerName } from './formations';
+import { LINE_NAME } from './line';
 import type { DefenseCall, Play, PlayKind, PlayResult } from './types';
 
 export const KIND_NAME: Record<PlayKind, string> = {
@@ -36,20 +37,38 @@ export function explain(play: Play, call: DefenseCall, result: PlayResult, yourB
   return call.disguised ? `${main} It lined up in a different look before the snap, then rotated.` : main;
 }
 
+const blockerName = (r: PlayResult) => {
+  const id = r.facts.beat;
+  return !id ? 'his block' : LINE_NAME[id] ?? `the ${isSkill(id) ? playerName(r.formation, id) : 'lineman'}`;
+};
+
+/** Who made the stop, and how the blocking let him. */
+function stop(call: DefenseCall, r: PlayResult): string | null {
+  const { tackler, freed } = r.facts;
+  if (!tackler || !freed) return null;
+  const who = cap(defenderName(call, tackler));
+  if (freed === 'unblocked') return `${who} came free and made the stop`;
+  if (freed === 'beat') return `${who} beat ${blockerName(r)} and made the stop`;
+  return `${who} reached out from ${blockerName(r)}’s block and made the stop`;
+}
+
 function explainRun(play: Play, call: DefenseCall, r: PlayResult): string {
   const cov = shortName(call);
   const { blockers = 0, box = 0, breakaway, slowDeveloping } = r.facts;
   const count = `${blockers} ${blockers === 1 ? 'blocker' : 'blockers'} against ${box} in the box`;
+  const why = stop(call, r);
   if (breakaway) {
     return call.coverage === 'manBlitz'
       ? `${play.name} slipped past the Man Blitz, and nobody was left behind it.`
       : `${play.name} broke through the first wave of ${cov} and into open field.`;
   }
   if (r.yards >= 4) {
+    if (r.facts.climbs && blockers >= box) return `The double teams got blockers up to the linebackers. ${play.name} had the numbers against ${cov}: ${count}.`;
     if (blockers >= box) return `${play.name} had the numbers against ${cov}: ${count}.`;
     return `The line won its blocks. ${play.name} gained ground on ${cov} even with ${count}.`;
   }
-  if (call.focus === 'run') return `The defense was keying on the run and brought a safety down: ${count}.`;
+  if (call.focus === 'run') return `The defense was keying on the run and brought a safety down: ${count}.${why ? ` ${why}.` : ''}`;
+  if (why) return `${why}. ${cov} had ${box} in the box against ${blockers} ${blockers === 1 ? 'blocker' : 'blockers'}.`;
   if (slowDeveloping) return `The run took too long to reach the line, so ${cov} had time to close in.`;
   if (call.coverage === 'manBlitz') return `Man Blitz sent linebackers through the gaps before ${play.name} got going.`;
   return `${cov} clogged the hole: ${count}.`;
@@ -64,6 +83,13 @@ function explainPass(play: Play, call: DefenseCall, r: PlayResult): string {
   const rushMath = `${f.rushers} rushers against ${f.protectors} blockers`;
 
   if (r.outcome === 'sack') {
+    if (f.tackler && f.freed) {
+      const rusher = cap(defenderName(call, f.tackler));
+      const how = f.stunt && f.tackler.startsWith('D') ? ' on a twist' : '';
+      return f.freed === 'unblocked'
+        ? `${rusher} got to the QB unblocked${how}: ${rushMath}.`
+        : `${rusher} beat ${blockerName(r)}${how} before a route came open.`;
+    }
     return (f.rushers ?? 0) >= (f.protectors ?? 0)
       ? `${cov} pressured the QB before a route came open: ${rushMath}.`
       : `${cov} covered every route, and the QB held the ball too long.`;

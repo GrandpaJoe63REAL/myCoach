@@ -110,6 +110,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 16px; al
 .carry { stroke: var(--you); stroke-width: 3.6; }
 .handoff { stroke: var(--you); stroke-width: 2; stroke-dasharray: 4 4; }
 .block { stroke: var(--chalk); stroke-width: 2; opacity: 0.75; }
+.block.climb { stroke-dasharray: 3 4; opacity: 0.55; }
 .zone { fill: #79bdf022; stroke: #79bdf0a0; stroke-width: 1.5; }
 .zone.deep { fill: #79bdf012; stroke-dasharray: 6 5; }
 .man { stroke: var(--you); stroke-width: 2; stroke-dasharray: 4 5; }

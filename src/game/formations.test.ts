@@ -108,7 +108,7 @@ describe('building your own formation', () => {
     expect(mirror(mirror(d)).paths.X![1].x).toBeCloseTo(5);
   });
 
-  it('runs a play from any formation, against any coverage', () => {
+  it('runs a play from any formation, against any coverage', { timeout: 30_000 }, () => {
     const rng = seededRng(9);
     for (let i = 0; i < 90; i++) {
       let f = changePackage(BASE_FORMATION, PACKAGE_IDS[i % PACKAGE_IDS.length]);

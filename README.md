@@ -21,8 +21,14 @@ Then open the address it prints. `npm run build` makes one self-contained file, 
   - `alignment.ts`: how each coverage lines up against a formation
   - `defense.ts`, `defenseAI.ts`: the 10 coverages, and how the AI picks and disguises them
   - `offenseAI.ts`: what the AI calls when it has the ball
-  - `runPlay.ts`: blockers against the box
-  - `passPlay.ts`: routes, coverage, separation, pressure, and running after the catch
+  - `line/`: blocking. All the luck is rolled at the snap, and after that a play is fully deterministic
+    - `types.ts`: schemes, fronts, techniques, blocking states, and each blocker's orders
+    - `scan.ts`: reads the front before the snap, and who is covered
+    - `schemes.ts`: one job per blocker for zone, gap, track, man and pass protection schemes
+    - `trench.ts`: the state machine and contact, one frame at a time
+    - `runGame.ts`, `passPro.ts`: runs a run, or a pass rush, on top of that
+  - `runPlay.ts`: turns a run into a result
+  - `passPlay.ts`: routes, coverage, separation, and running after the catch
   - `explain.ts`: why a play worked or failed
   - `gameState.ts`, `kicking.ts`: downs, score, clock, drives and kicks
 - `src/ui/` is the React interface. The board, where you call plays, is SVG.
