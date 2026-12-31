@@ -9,6 +9,8 @@ export type View = '3d' | 'board';
 /** Seconds before the snap and after the whistle. Only the 3D view uses them. */
 const LEAD = 1;
 const TAIL = 0.9;
+/** A touchdown stays on screen longer, for the celebration. */
+const TOUCHDOWN_TAIL = 2.6;
 
 /**
  * The board squeezes any play into 1.5 to 2 seconds. In 3D it runs in real time,
@@ -24,12 +26,15 @@ export function playLength(seconds: number, view: View, speed: Speed): number {
  * Plays a result's frames. In 3D the frame starts below 0, while everyone is set,
  * and runs past the last one, for the tackle. Changing the view mid-play does not restart it.
  */
-export function usePlayback(result: PlayResult | undefined, run: number, speed: Speed, view: View, onDone: () => void) {
-  const [frame, setFrame] = useState(0);
+export function usePlayback(result: PlayResult | undefined, run: number, speed: Speed, view: View, paused: boolean, onDone: () => void) {
+  // A saved game can open on a play that is already over.
+  const [frame, setFrame] = useState(() => (result ? result.ball.length - 1 : 0));
   const done = useRef(onDone);
   done.current = onDone;
   const viewNow = useRef(view);
   viewNow.current = view;
+  const pausedNow = useRef(paused);
+  pausedNow.current = paused;
   const finish = useRef(() => {});
 
   useEffect(() => {
@@ -38,8 +43,9 @@ export function usePlayback(result: PlayResult | undefined, run: number, speed: 
     const length = playLength(last * FRAME_DT, viewNow.current, speed);
     const full = viewNow.current === '3d';
     const first = full ? -LEAD / FRAME_DT : 0;
-    const end = last + (full ? TAIL / FRAME_DT : 0);
+    const end = last + (full ? (result.touchdown ? TOUCHDOWN_TAIL : TAIL) / FRAME_DT : 0);
     let start = 0;
+    let before = 0;
     let raf = 0;
     finish.current = () => {
       finish.current = () => {};
@@ -49,6 +55,8 @@ export function usePlayback(result: PlayResult | undefined, run: number, speed: 
     };
     const tick = (now: number) => {
       start ||= now;
+      if (pausedNow.current) start += now - (before || now);
+      before = now;
       const seconds = (now - start) / 1000 - (full ? LEAD : 0);
       // The lead-in always runs at normal speed. The play and the tackle use the chosen speed.
       const at = seconds < 0 ? seconds / FRAME_DT : (seconds / length) * last;

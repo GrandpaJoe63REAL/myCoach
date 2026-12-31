@@ -45,7 +45,10 @@ export interface Report {
 export interface GameState extends Spot {
   phase: Phase;
   quarter: number;
+  /** Seconds left in the quarter. */
   clock: number;
+  /** How long each quarter lasts. */
+  quarterSeconds: number;
   score: Record<Team, number>;
   yourCalls: CallRecord[];
   aiCalls: CallRecord[];
@@ -68,7 +71,7 @@ function situation(s: GameState): Situation {
   return {
     down: s.down, toGo: s.toGo, yardsToGoal: yardsToGoal(s),
     lead: s.possession === 'you' ? lead : -lead,
-    secondsLeft: (QUARTERS - s.quarter) * QUARTER_SECONDS + s.clock,
+    secondsLeft: (QUARTERS - s.quarter) * s.quarterSeconds + s.clock,
   };
 }
 
@@ -78,9 +81,9 @@ function commit(s: GameState, rng: Rng): GameState {
   return { ...s, defense: null, offense: callOffense(situation(s), s.yourCoverages, rng) };
 }
 
-export function newGame(rng: Rng): GameState {
+export function newGame(rng: Rng, quarterSeconds = QUARTER_SECONDS): GameState {
   return commit({
-    phase: 'call', quarter: 1, clock: QUARTER_SECONDS, score: { you: 0, ai: 0 },
+    phase: 'call', quarter: 1, clock: quarterSeconds, quarterSeconds, score: { you: 0, ai: 0 },
     possession: 'you', ...firstDown(DRIVE_START),
     yourCalls: [], aiCalls: [], yourCoverages: [],
     defense: null, offense: null, report: null, pending: null, callingDefense: false,
@@ -89,9 +92,9 @@ export function newGame(rng: Rng): GameState {
 
 /** A fresh set of downs for you. Keeps the score and the clock. */
 export function newDrive(s: GameState, rng: Rng): GameState {
-  if (s.quarter > QUARTERS || s.phase === 'final') return newGame(rng);
+  if (s.quarter > QUARTERS || s.phase === 'final') return newGame(rng, s.quarterSeconds);
   const base = s.pending ?? s;
-  if (base.phase === 'final') return newGame(rng);
+  if (base.phase === 'final') return newGame(rng, s.quarterSeconds);
   return commit({ ...base, phase: 'call', possession: 'you', ...firstDown(DRIVE_START), report: null, pending: null, callingDefense: false }, rng);
 }
 
@@ -109,7 +112,7 @@ function runClock({ state, note }: Change, seconds: number): Change {
   const clock = state.clock - seconds;
   if (clock > 0) return { state: { ...state, clock }, note };
   if (state.quarter >= QUARTERS) return { state: { ...state, clock: 0, phase: 'final' }, note: join(note, 'That is the end of the game.') };
-  const next = { ...state, quarter: state.quarter + 1, clock: QUARTER_SECONDS };
+  const next = { ...state, quarter: state.quarter + 1, clock: state.quarterSeconds };
   if (state.quarter === QUARTERS / 2) {
     // You took the opening kickoff, so the AI gets the ball after halftime.
     return { state: giveBall(next, 'ai', DRIVE_START), note: join(note, 'Halftime. The AI starts the second half with the ball.') };

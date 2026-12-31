@@ -162,6 +162,10 @@ export class PlayerModel {
     this.tag.material.needsUpdate = true;
   }
 
+  hideTag() {
+    if (this.tag) this.tag.visible = false;
+  }
+
   dress(team: Team) {
     const kit = this.kits[team];
     for (const m of this.jersey) m.material = kit.jersey;

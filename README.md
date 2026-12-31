@@ -34,9 +34,13 @@ Then open the address it prints. `npm run build` makes one self-contained file, 
   - `explain.ts`: why a play worked or failed
   - `gameState.ts`, `kicking.ts`: downs, score, clock, drives and kicks
 - `src/ui/` is the React interface. The board, where you call plays, is SVG.
+  - `App.tsx` switches between `MainMenu.tsx` and `Game.tsx`. `PauseMenu.tsx` is the menu during a game, and `MenuParts.tsx` holds what both menus share.
+  - `storage.ts`: saves the game and the settings in the browser. A play counts from the snap, so reloading can't undo it.
+  - `MenuBackdrop.tsx`: the slow-motion play behind the main menu
 - `src/ui/three/` runs the play in 3D from behind the QB, using three.js. Everything is drawn by code, so there are no model or image files.
   - `film.ts`: adds facing, strides, ball height and the camera path to a play result. It never changes the result.
   - `pose.ts`: stances, running, throwing, catching, blocking and tackles
   - `player.ts`, `stadium.ts`, `scene.ts`: the players, the field, and the camera and ball
+  - `effects.ts`: lamp glow, camera flashes and touchdown confetti
 
 Positions are in yards. `x` runs across the field, and `y` is yards past the line of scrimmage.

@@ -1,5 +1,5 @@
 import {
-  DirectionalLight, HemisphereLight, Mesh, MeshBasicMaterial, MeshLambertMaterial, PCFShadowMap, PerspectiveCamera, RingGeometry,
+  ACESFilmicToneMapping, DirectionalLight, Fog, HemisphereLight, Mesh, MeshBasicMaterial, MeshLambertMaterial, PCFShadowMap, PerspectiveCamera, RingGeometry,
   Scene, SphereGeometry, SRGBColorSpace, Vector3, WebGLRenderer, type Material, type Texture,
 } from 'three';
 import { FRAME_DT } from '../../game/constants';
@@ -7,10 +7,11 @@ import { clamp, lerp, mix } from '../../game/geometry';
 import type { Spot } from '../../game/gameState';
 import { isSkill, labelOf } from '../../game/formations';
 import type { PlayerId, Vec } from '../../game/types';
+import { Confetti } from './effects';
 import { holderAt, isDefender, looseBallHeight, PLAYER_IDS, sample, trackAt, type Film } from './film';
 import { PlayerModel, makeKits } from './player';
 import { poseAt } from './pose';
-import { Stadium } from './stadium';
+import { HAZE, Stadium } from './stadium';
 
 /** The ball leaves the center this many frames before the play clock starts. */
 const SNAP_FRAMES = 7;
@@ -28,7 +29,11 @@ export class PlayScene {
   private players = {} as Record<PlayerId, PlayerModel>;
   private ball: Mesh;
   private ring: Mesh;
-  private sun = new DirectionalLight('#fff6e0', 2.3);
+  private confetti = new Confetti();
+  private sun = new DirectionalLight('#fbfaf2', 3.1);
+  /** Light from the far end, which puts an edge on helmets and shoulders. */
+  private rim = new DirectionalLight('#bfdcff', 1.5);
+  private narrow = false;
   private film: Film | null = null;
   private spot: Spot | null = null;
   private frame = 0;
@@ -39,6 +44,9 @@ export class PlayScene {
     this.canvas = this.renderer.domElement;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = SRGBColorSpace;
+    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
+    this.scene.fog = new Fog(HAZE, 70, 330);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
 
@@ -46,7 +54,7 @@ export class PlayScene {
     this.sun.shadow.mapSize.set(2048, 2048);
     Object.assign(this.sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 110 });
     this.sun.shadow.bias = -0.0006;
-    this.scene.add(new HemisphereLight('#dfeee8', '#2c4a38', 1.7), this.sun, this.sun.target, this.stadium.root);
+    this.scene.add(new HemisphereLight('#dbe8f2', '#2c4a38', 1.6), this.sun, this.sun.target, this.rim, this.rim.target, this.stadium.root, this.confetti.points);
 
     const kits = makeKits();
     for (const id of PLAYER_IDS) {
@@ -69,6 +77,7 @@ export class PlayScene {
     this.camera.aspect = width / height;
     // Narrow screens get a taller view, so the pocket still fits across.
     this.camera.fov = clamp((2 * Math.atan(0.72 / this.camera.aspect) * 180) / Math.PI, 48, 78);
+    this.narrow = width < height;
     this.camera.updateProjectionMatrix();
   }
 
@@ -77,6 +86,7 @@ export class PlayScene {
     this.spot = spot;
     this.stadium.setSpot(spot.possession, spot.ballOn, spot.toGo);
     const defense = spot.possession === 'you' ? 'ai' : 'you';
+    this.confetti.dress(spot.possession === 'you' ? ['#ffd23f', '#fff3c4', '#26302e'] : ['#e2543d', '#f3efe4', '#8c3527']);
     const { formation } = film.result;
     for (const id of PLAYER_IDS) {
       this.players[id].dress(isDefender(id) ? defense : spot.possession);
@@ -86,9 +96,42 @@ export class PlayScene {
 
   /** Draws one moment. `turn` and `tilt` are how far the viewer has dragged the camera. */
   draw(frame: number, turn: number, tilt: number) {
-    const { film, spot } = this;
-    if (!film || !spot) return;
+    if (!this.film) return;
+    this.pose(frame);
+    this.placeCamera(turn, tilt);
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * The picture behind the main menu: a low camera that swings around the play, with no tags on the players.
+   * `progress` runs from 0 to 1 over the shot, and `side` is 1 or -1.
+   */
+  drawFromSide(frame: number, progress: number, side: number) {
+    const { film, camera } = this;
+    if (!film) return;
+    this.pose(frame);
+    this.ring.visible = false;
+    for (const id of PLAYER_IDS) this.players[id].hideTag();
+    const focus = sample(film.focus, frame, mix);
+    const pivot = new Vector3(focus.x, 1.5, -(focus.y + 3));
+    const turn = side * lerp(0.35, 0.95, progress);
+    const away = lerp(14.5, 11.5, progress);
+    camera.position.set(pivot.x + Math.sin(turn) * away, lerp(2.4, 3.4, progress), pivot.z + Math.cos(turn) * away);
+    camera.lookAt(pivot);
+    // Slide the picture out from under the menu: to the right, or up on a phone.
+    const { width, height } = this.canvas;
+    camera.setViewOffset(width, height, this.narrow ? 0 : -width * 0.17, this.narrow ? height * 0.2 : 0, width, height);
+    this.placeLights(focus);
+    this.renderer.render(this.scene, camera);
+  }
+
+  /** Puts everyone and the ball where they are at a frame. */
+  private pose(frame: number) {
+    const film = this.film!;
     this.frame = frame;
+    this.stadium.twinkle();
+    const { result, last } = film;
+    this.confetti.place(result.touchdown ? frame - last : 0, result.ball[last]);
     for (const id of PLAYER_IDS) {
       const at = this.spotOf(id);
       const { root } = this.players[id];
@@ -97,8 +140,6 @@ export class PlayScene {
       this.players[id].apply(poseAt(film, id, frame));
     }
     this.placeBall();
-    this.placeCamera(turn, tilt);
-    this.renderer.render(this.scene, this.camera);
   }
 
   /** Everyone coasts to a stop after the play, except players who were tackled. */
@@ -177,9 +218,15 @@ export class PlayScene {
     this.camera.lookAt(pivot);
     this.stadium.hidePostFrom(spot!.ballOn - this.camera.position.z);
 
-    // The shadow area follows the play.
+    this.placeLights(focus);
+  }
+
+  /** The shadow area follows the play. */
+  private placeLights(focus: Vec) {
     this.sun.target.position.set(focus.x, 0, -focus.y - 6);
     this.sun.position.set(focus.x - 22, 46, -focus.y + 14);
+    this.rim.target.position.copy(this.sun.target.position);
+    this.rim.position.set(focus.x + 16, 26, -focus.y - 50);
   }
 
   dispose() {
@@ -192,6 +239,8 @@ export class PlayScene {
       m.dispose();
     });
     this.renderer.dispose();
+    // Browsers allow only a few 3D pictures at once, so give this one back right away.
+    this.renderer.forceContextLoss();
     this.canvas.remove();
   }
 }

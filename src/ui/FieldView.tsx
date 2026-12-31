@@ -14,6 +14,11 @@ const BEHIND = 10;
 const AHEAD = 26;
 const FOLLOW_FROM = 16;
 const GRAB_RADIUS = 2;
+/** How much of the sideline shows on each side, in yards. Wide screens show more. */
+const SIDELINE = 1.2;
+
+/** The board is drawn this far past the sidelines, to fill wide screens. */
+const OUT = 600;
 
 interface Props {
   spot: Spot;
@@ -97,15 +102,17 @@ export function FieldView({ spot, players, ball, formation, defense, drawing, to
   return (
     <svg
       ref={svg} className={drawing ? 'field drawing' : 'field'} role="img" aria-label={label}
-      viewBox={`0 ${-top * U} ${FIELD_WIDTH * U} ${(AHEAD + BEHIND) * U}`}
+      viewBox={`${-SIDELINE * U} ${-top * U} ${(FIELD_WIDTH + SIDELINE * 2) * U} ${(AHEAD + BEHIND) * U}`}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { setStroke(null); setMoving(null); }}
     >
       <Arrowheads />
+      <BoardPaint />
       <Markings spot={spot} from={-BEHIND - 1} to={top + 1} />
       {children}
       {stroke && stroke.points.length > 1 && <path className="stroke" d={pathD(stroke.points)} />}
       {DEFENSE_IDS.map((id) => players[id] && (
         <g key={id} className={`token defense ${other(spot.possession)}`} transform={`translate(${players[id]!.x * U} ${-players[id]!.y * U})`}>
+          <ellipse className="shade" cx="1.2" cy="3.4" rx="9.6" ry="8.6" />
           <rect x="-8" y="-8" width="16" height="16" rx="3" />
           <text y="3.6">{defenderLabel(defense, id)}</text>
         </g>
@@ -115,12 +122,38 @@ export function FieldView({ spot, players, ball, formation, defense, drawing, to
           key={id} className={`token offense ${spot.possession}${active === id ? ' active' : ''}${drawing && (tool === 'move' ? id !== 'C' : isSkill(id)) ? ' can-draw' : ''}`}
           transform={`translate(${players[id]!.x * U} ${-players[id]!.y * U})`}
         >
+          <ellipse className="shade" cx="1.2" cy="3" rx={isSkill(id) ? 10 : 8.6} ry={isSkill(id) ? 10 : 8.6} />
           <circle r={isSkill(id) ? 9 : 7.6} />
           {isSkill(id) && <text y="3.6">{labelOf(formation, id)}</text>}
         </g>
       ))}
       <ellipse className="ball" cx={ball.x * U + (ball.y < -3 ? 7 : 5)} cy={-ball.y * U - 5} rx="3" ry="4.6" />
     </svg>
+  );
+}
+
+/** Fills for the board: end zone stripes, and light that falls off toward the edges. */
+function BoardPaint() {
+  return (
+    <defs>
+      {(['you', 'ai'] as Team[]).map((team) => (
+        <pattern key={team} id={`zone-${team}`} width="24" height="24" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect className={`endzone ${team}`} width="24" height="24" />
+          <rect width="12" height="24" fill="#ffffff0d" />
+        </pattern>
+      ))}
+      <radialGradient id="board-light" cx="0.5" cy="0.55" r="0.75">
+        <stop offset="0" stopColor="#dff5e6" stopOpacity="0.13" />
+        <stop offset="0.55" stopColor="#dff5e6" stopOpacity="0" />
+        <stop offset="1" stopColor="#000" stopOpacity="0.34" />
+      </radialGradient>
+      <filter id="chalk" x="-5%" y="-5%" width="110%" height="110%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.55" numOctaves="2" seed="4" result="dust" />
+        <feDisplacementMap in="SourceGraphic" in2="dust" scale="1.6" result="rough" />
+        <feColorMatrix in="dust" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 -3.2 0 0 2.5" result="gaps" />
+        <feComposite in="rough" in2="gaps" operator="in" />
+      </filter>
+    </defs>
   );
 }
 
@@ -133,13 +166,14 @@ function Markings({ spot, from, to }: { spot: Spot; from: number; to: number }) 
   const yards = Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i);
   const zone = (at: number, owner: Team) => (
     <g>
-      <rect className={`endzone ${owner}`} x="0" y={y(at + 10)} width={w} height={10 * U} />
+      <rect fill={`url(#zone-${owner})`} x="0" y={y(at + 10)} width={w} height={10 * U} />
       <text className="endzone-name" x={w / 2} y={y(at + 5) + 14}>{owner === 'you' ? 'YOU' : 'AI'}</text>
     </g>
   );
   const goal = spot.toGo >= yardsToGoal(spot);
   return (
     <g>
+      <rect className="apron" x={-OUT} y={y(125)} width={w + OUT * 2} height={150 * U} />
       <rect className="grass" x="0" y={y(100)} width={w} height={100 * U} />
       {yards.filter((n) => n % 10 < 5 && n % 5 === 0 && n < 100).map((n) => (
         <rect key={n} className="band" x="0" y={y(n + 5)} width={w} height={5 * U} />
@@ -153,6 +187,8 @@ function Markings({ spot, from, to }: { spot: Spot; from: number; to: number }) 
         const text = n > 50 ? 100 - n : n;
         return [95, w - 95].map((x) => <text key={`${n}-${x}`} className="yard-number" x={x} y={y(n) + 8}>{text}</text>);
       })}
+      <rect className="sideline" x="-4" y={y(110) - 4} width={w + 8} height={120 * U + 8} />
+      <rect className="light" x={-OUT} y={-to * U} width={w + OUT * 2} height={(to - from) * U} />
       <line className="scrimmage" x1="0" x2={w} y1="0" y2="0" />
       {!goal && <line className="first-down" x1="0" x2={w} y1={-spot.toGo * U} y2={-spot.toGo * U} />}
       {!goal && <text className="first-down-tag" x={3} y={-spot.toGo * U - 4}>1st down</text>}
